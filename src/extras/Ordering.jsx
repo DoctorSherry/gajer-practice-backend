@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw, Package, Truck, Clock, PackageCheck } from "lucide-react";
 import { C, FONT_MONO, money } from "../theme";
-import { Card, Pill, Empty, Btn, SearchBox, Strip } from "./ui";
+import { Card, Pill, Empty, Btn, SearchBox, Strip, PageHeader } from "./ui";
 import { bySupply, shoppingList, awaitingInstructions, parseDate, todayIn, daysBetween, supplyStats } from "./ordersLogic";
 
 const VIEWS = [
@@ -53,15 +53,16 @@ export default function Ordering({ orders, loading, error, onReload, config, onU
 
   return (
     <div className="flex flex-col gap-4 tgp-tab-content">
+      <PageHeader eyebrow="Ordering" title="Supplier orders" help="Paid items that need to be ordered from the supplier. Tick the ones you ordered, then tap Mark ordered. When they arrive, mark them received." />
       <Strip items={[
-        { label: "To order", value: stats.toOrder, hint: `${list.reduce((n, r) => n + r.units, 0)} unit(s) to buy`, tone: stats.toOrder ? "warn" : "ink" },
-        { label: "On the way", value: stats.inTransit + stats.late, hint: stats.late ? `${stats.late} late` : "none late", tone: stats.late ? "bad" : "ink" },
-        { label: "Average supplier time", value: stats.avgLeadDays === null ? "—" : `${stats.avgLeadDays.toFixed(1)} days`, hint: stats.leadSamples ? `${stats.leadSamples} received` : "needs ordered + received dates" },
-        { label: "Waiting on instructions", value: needInstr.length, hint: "ordered, patient not told yet", tone: needInstr.length ? "warn" : "good" },
+        { icon: Package, label: "To order", value: stats.toOrder, hint: `${list.reduce((n, r) => n + r.units, 0)} ${list.reduce((n, r) => n + r.units, 0) === 1 ? "unit" : "units"} to buy`, tone: stats.toOrder ? "warn" : "ink" },
+        { icon: Truck, label: "On the way", value: stats.inTransit + stats.late, hint: stats.late ? `${stats.late} late` : "none late", tone: stats.late ? "bad" : "ink" },
+        { icon: Clock, label: "Average supplier time", value: stats.avgLeadDays === null ? "—" : `${stats.avgLeadDays.toFixed(1)} days`, hint: stats.leadSamples ? `${stats.leadSamples} received` : "needs ordered + received dates" },
+        { icon: PackageCheck, label: "Waiting on instructions", value: needInstr.length, hint: "ordered, patient not told yet", tone: needInstr.length ? "warn" : "good" },
       ]} />
       <Card
-        eyebrow="Ordering"
-        title="Supplier orders"
+        eyebrow="Work list"
+        title="Orders by stage"
         right={<div className="flex items-center gap-2"><SearchBox value={query} onChange={setQuery} placeholder="Patient, peptide, order # or tracking…" /><Btn kind="ghost" onClick={onReload} title="Refresh"><RefreshCw size={12} /></Btn></div>}
       >
         {error && <div className="text-sm mb-3" style={{ color: C.clay }}>{error}</div>}
@@ -100,7 +101,7 @@ export default function Ordering({ orders, loading, error, onReload, config, onU
                     {view === "To order" && <input type="checkbox" checked={!!picked[o.lineId]} onChange={(e) => setPicked((p) => ({ ...p, [o.lineId]: e.target.checked }))} />}
                     <span className="text-sm font-semibold">{o.peptide}</span>
                     <button className="text-xs underline" style={{ color: C.inkSoft }} onClick={() => onOpenPatient(o.patient)}>{o.patient}</button>
-                    <span className="text-xs" style={{ color: C.inkSoft }}>{o.dose ? `${o.dose} · ` : ""}{o.units ? `${o.units} unit(s)` : ""}</span>
+                    <span className="text-xs" style={{ color: C.inkSoft }}>{o.dose ? `${o.dose} · ` : ""}{o.units ? `${o.units} ${o.units === 1 ? "unit" : "units"}` : ""}</span>
                     {late && due && <Pill tone="red">{daysBetween(due, today)} day(s) past expected</Pill>}
                     {o.supplyStatus === "Received" && <Pill tone="green">received {o.receivedDate}</Pill>}
                   </div>
@@ -148,7 +149,7 @@ export default function Ordering({ orders, loading, error, onReload, config, onU
             {list.map((r) => (
               <div key={r.peptide} className="flex items-center justify-between py-1" style={{ borderBottom: `1px solid ${C.line}` }}>
                 <span>{r.peptide}</span>
-                <span className="text-xs" style={{ color: C.inkSoft, fontFamily: FONT_MONO }}>{r.units ? `${r.units} unit(s) · ` : ""}{r.lines} line{r.lines === 1 ? "" : "s"} · {r.patients} patient{r.patients === 1 ? "" : "s"}</span>
+                <span className="text-xs" style={{ color: C.inkSoft, fontFamily: FONT_MONO }}>{r.units ? `${r.units} ${r.units === 1 ? "unit" : "units"} · ` : ""}{r.lines} line{r.lines === 1 ? "" : "s"} · {r.patients} patient{r.patients === 1 ? "" : "s"}</span>
               </div>
             ))}
           </div>

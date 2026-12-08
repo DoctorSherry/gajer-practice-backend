@@ -94,7 +94,7 @@ export function SearchBox({ value, onChange, placeholder }) {
 export function Strip({ items }) {
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-      {items.map((i) => <Kpi key={i.label} label={i.label} value={i.value} hint={i.hint} tone={i.tone} />)}
+      {items.map((i) => <Kpi key={i.label} label={i.label} value={i.value} hint={i.hint} tone={i.tone} icon={i.icon} />)}
     </div>
   );
 }
