@@ -696,6 +696,7 @@ export default function GajerPeptideApp() {
   const [authProfile, setAuthProfile] = useState(null);
   const [authError, setAuthError] = useState("");
   const [catalogError, setCatalogError] = useState("");
+  const [catalogSkipped, setCatalogSkipped] = useState([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [appConfig, setAppConfig] = useState(null); // practice settings, membership tiers, payment methods, discounts — all from the sheets
   const [configError, setConfigError] = useState("");
@@ -897,21 +898,37 @@ export default function GajerPeptideApp() {
   }, [idToken, configNonce]);
 
   /* ---------- backend: fetch the real catalog once signed in ---------- */
+  async function loadCatalog() {
+    setCatalogLoading(true);
+    try {
+      const data = await authFetch("/catalog");
+      setRawVendors(data.vendors || []);
+      setRawProtocols(data.protocols || []);
+      setCatalogSkipped(data.skipped || []);
+      setCatalogError("");
+    } catch (err) {
+      setCatalogError(err.message);
+    } finally {
+      setCatalogLoading(false);
+    }
+  }
   useEffect(() => {
-    if (!idToken) return;
-    (async () => {
-      setCatalogLoading(true);
-      try {
-        const data = await authFetch("/catalog");
-        setRawVendors(data.vendors || []);
-        setRawProtocols(data.protocols || []);
-        setCatalogError("");
-      } catch (err) {
-        setCatalogError(err.message);
-      } finally {
-        setCatalogLoading(false);
-      }
-    })();
+    if (idToken) loadCatalog();
+  }, [idToken]);
+
+  /* Keep everything in step with the sheets: when staff come back to this tab after a while, re-read the sheets. */
+  useEffect(() => {
+    if (!idToken) return undefined;
+    let last = Date.now();
+    const onShow = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 60000) return;
+      last = Date.now();
+      loadCatalog();
+      loadOrders();
+    };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", onShow);
+    return () => { document.removeEventListener("visibilitychange", onShow); window.removeEventListener("focus", onShow); };
   }, [idToken]);
 
   /* ---------- backend: load known patient IDs once signed in ---------- */
@@ -1304,7 +1321,7 @@ export default function GajerPeptideApp() {
             ...(rep ? { replacesQuoteId: rep.id, revisionReason: revisionReason.trim() || (isPurchaseRecord ? "Patient agreed — became a purchase" : "") } : {}),
           }),
         });
-        setPatientHistory((prev) => ({ ...prev, [activePatientId]: [saved, ...(prev[activePatientId] || [])] }));
+        setPatientHistory((prev) => ({ ...prev, [activePatientId]: [rep ? { ...saved, revision: (Number(rep.revision) || 1) + 1 } : saved, ...(prev[activePatientId] || [])] }));
         addPatientIdLocally(activePatientId);
         ok = true;
         if (isPurchaseRecord) setTier1Ack(false);
@@ -1907,6 +1924,12 @@ export default function GajerPeptideApp() {
           <div className="print-hide flex items-center justify-between gap-2 mb-4 px-3 py-2 rounded-lg text-sm" style={{ background: C.claySoft, color: C.clay }}>
             <span className="flex items-center gap-2"><AlertCircle size={15} /> Couldn't load the practice settings from the spreadsheet ({configError}). Saving is paused until they load.</span>
             <button onClick={() => { setConfigError(""); setConfigNonce((n) => n + 1); }} className="text-xs px-2 py-1 rounded-md font-medium" style={{ background: C.clay, color: "white" }}>Retry</button>
+          </div>
+        )}
+        {catalogSkipped.length > 0 && !catalogError && (
+          <div className="print-hide flex items-start gap-2 mb-4 px-3 py-2 rounded-lg text-sm" style={{ background: C.amberSoft, color: C.amber }}>
+            <AlertCircle size={15} className="mt-0.5 shrink-0" />
+            <span>{catalogSkipped.length} row{catalogSkipped.length === 1 ? "" : "s"} in the catalog sheet {catalogSkipped.length === 1 ? "isn't" : "aren't"} shown because the strength couldn't be read as mg: {catalogSkipped.slice(0, 6).join("; ")}{catalogSkipped.length > 6 ? `; and ${catalogSkipped.length - 6} more` : ""}. Add the strength in the sheet (for example "10mg") and reopen the app.</span>
           </div>
         )}
         {catalogError && (

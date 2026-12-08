@@ -32,7 +32,7 @@ exports.handler = async (event) => {
       readRange(process.env.PROTOCOL_SHEET_ID, process.env.PROTOCOL_RANGE || "Sheet1"),
     ]);
 
-    const vendors = rowsToObjects(vendorRows)
+    const parsedRows = rowsToObjects(vendorRows)
       .map((r) => {
         const strengthInfo = parseStrengthInfo(pickField(r, STRENGTH_KEYS));
         return {
@@ -44,12 +44,18 @@ exports.handler = async (event) => {
           rawUnitValue: strengthInfo.rawUnitValue,
           wholesalePrice: toNumber(pickField(r, PRICE_KEYS)),
           source: HB,
+          shownStrength: (pickField(r, STRENGTH_KEYS) || "").toString().trim(),
         };
-      })
-      // Keep a row if it has a usable mg strength OR is a flagged non-mg
-      // product (IU etc.) meant for manual entry — only drop rows that are
-      // genuinely broken (no name/price, or a real parsing failure).
-      .filter((v) => v.name && v.wholesalePrice > 0 && (v.strengthMg > 0 || v.unitRecognized === false));
+      });
+    // Keep a row if it has a usable mg strength OR is a flagged non-mg
+    // product (IU etc.) meant for manual entry — only drop rows that are
+    // genuinely broken (no name/price, or a real parsing failure).
+    const usable = (v) => v.name && v.wholesalePrice > 0 && (v.strengthMg > 0 || v.unitRecognized === false);
+    const vendors = parsedRows.filter(usable).map(({ shownStrength, ...v }) => v);
+    // Rows that have a name and a price but no readable strength are not silently lost: the app tells staff which ones.
+    const skipped = parsedRows
+      .filter((v) => v.name && v.wholesalePrice > 0 && !usable(v))
+      .map((v) => `${v.name} (${v.format}${v.shownStrength ? `, "${v.shownStrength}"` : ""})`);
 
     const protocols = rowsToObjects(protocolRows)
       .map((r) => ({
@@ -74,7 +80,7 @@ exports.handler = async (event) => {
       vendors.push(...penVendors(strikerPensRaw).map((v) => ({ ...v, source: "Striker" })));
     } else strikerError = strikerError || strikerPensRaw.error;
 
-    return json(200, { vendors, protocols, pensError, strikerError, fetchedAt: new Date().toISOString() });
+    return json(200, { vendors, protocols, skipped, pensError, strikerError, fetchedAt: new Date().toISOString() });
   } catch (err) {
     return errorResponse(err);
   }
