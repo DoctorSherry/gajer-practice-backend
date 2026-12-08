@@ -2,6 +2,7 @@ const { readRange, appendRow, updateRange } = require("./_lib/sheets");
 const { verifyRequest } = require("./_lib/auth");
 const { json, errorResponse, corsHeaders } = require("./_lib/rows");
 const { parseMDY, formatMDY, todayNY } = require("./_lib/pause");
+const { loadSettings } = require("./_lib/settings");
 
 const PATIENTS_RANGE = process.env.PATIENTS_RANGE || "Patients";
 
@@ -41,6 +42,7 @@ exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return { statusCode: 204, headers: corsHeaders(), body: "" };
   try {
     const doctor = await verifyRequest(event);
+    await loadSettings();
     const sheetId = process.env.APP_DATA_SHEET_ID;
 
     if (event.httpMethod === "GET") {
