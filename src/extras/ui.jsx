@@ -1,11 +1,13 @@
 import React from "react";
 import { C, FONT_DISPLAY, FONT_MONO } from "../theme";
 
-export function Card({ title, eyebrow, right, children, className = "", pad = "p-4" }) {
+const SHADOW = "0 1px 2px rgba(30,27,23,0.04), 0 4px 14px rgba(30,27,23,0.04)";
+
+export function Card({ title, eyebrow, right, children, className = "", pad = "p-5" }) {
   return (
-    <div className={`rounded-xl ${pad} ${className}`} style={{ background: C.card, border: `1px solid ${C.line}` }}>
+    <div className={`rounded-2xl ${pad} ${className}`} style={{ background: C.card, border: `1px solid ${C.line}`, boxShadow: SHADOW }}>
       {(title || eyebrow || right) && (
-        <div className="flex items-end justify-between mb-3 gap-2">
+        <div className="flex items-end justify-between mb-4 gap-2">
           <div>
             {eyebrow && <div className="text-xs uppercase mb-0.5" style={{ color: C.amber, letterSpacing: "0.08em" }}>{eyebrow}</div>}
             {title && <div className="text-base font-semibold" style={{ color: C.ink, fontFamily: FONT_DISPLAY }}>{title}</div>}
@@ -18,14 +20,39 @@ export function Card({ title, eyebrow, right, children, className = "", pad = "p
   );
 }
 
-export function Kpi({ label, value, hint, tone = "ink", onClick }) {
-  const color = { ink: C.ink, warn: C.amber, bad: C.clay, good: C.success }[tone] || C.ink;
+const TONE_DOT = { ink: null, warn: "#A9781F", bad: "#B5715C", good: "#1B7A5A" };
+
+/** A headline number. delta: { text, tone: "good" | "bad" | "flat" } · spark: array of numbers · hero: big lead number (use once per screen). */
+export function Kpi({ label, value, hint, tone = "ink", onClick, delta, spark, hero, icon: Icon, children, className = "" }) {
   const Tag = onClick ? "button" : "div";
+  const dot = TONE_DOT[tone];
+  const chip = delta && {
+    good: { bg: C.successSoft, fg: C.success },
+    bad: { bg: C.claySoft, fg: "#8E4A37" },
+    flat: { bg: C.tealSoft, fg: C.inkSoft },
+  }[delta.tone || "flat"];
   return (
-    <Tag onClick={onClick} className="text-left rounded-xl p-3" style={{ background: C.card, border: `1px solid ${C.line}`, cursor: onClick ? "pointer" : "default" }}>
-      <div className="text-xs mb-1" style={{ color: C.inkSoft }}>{label}</div>
-      <div className="text-2xl font-semibold" style={{ color, fontFamily: FONT_MONO }}>{value}</div>
-      {hint && <div className="text-xs mt-1" style={{ color: C.inkSoft }}>{hint}</div>}
+    <Tag onClick={onClick} className={`text-left rounded-2xl p-4 flex flex-col justify-between ${className} ${onClick ? "hover:shadow-md transition-shadow" : ""}`} style={{ background: C.card, border: `1px solid ${C.line}`, boxShadow: SHADOW, cursor: onClick ? "pointer" : "default", minHeight: hero ? 150 : 108 }}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs" style={{ color: C.inkSoft }}>
+          {dot && <span style={{ width: 7, height: 7, borderRadius: "50%", background: dot, display: "inline-block" }} />}
+          {label}
+        </div>
+        {Icon && <span className="inline-flex items-center justify-center rounded-full" style={{ width: 28, height: 28, background: "#F6EFDC", color: "#A9781F" }}><Icon size={14} /></span>}
+      </div>
+      <div className="flex items-end justify-between gap-2 mt-2">
+        <div>
+          <div style={{ color: C.ink, fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: hero ? 48 : 26, lineHeight: 1.05, letterSpacing: "-0.01em" }}>{value}</div>
+          {(chip || hint) && (
+            <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+              {chip && <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ background: chip.bg, color: chip.fg }}>{delta.text}</span>}
+              {hint && <span className="text-xs" style={{ color: C.inkSoft }}>{hint}</span>}
+            </div>
+          )}
+        </div>
+        {spark}
+      </div>
+      {children}
     </Tag>
   );
 }
@@ -70,4 +97,23 @@ export function Strip({ items }) {
       {items.map((i) => <Kpi key={i.label} label={i.label} value={i.value} hint={i.hint} tone={i.tone} />)}
     </div>
   );
+}
+
+/** The top of a screen: what it is, and in one plain sentence what it is for. */
+export function PageHeader({ eyebrow, title, help, right }) {
+  return (
+    <div className="flex items-end justify-between flex-wrap gap-2">
+      <div>
+        {eyebrow && <div className="text-xs uppercase" style={{ color: C.amber, letterSpacing: "0.08em" }}>{eyebrow}</div>}
+        <div className="text-2xl font-semibold" style={{ fontFamily: FONT_DISPLAY, color: C.ink }}>{title}</div>
+        {help && <div className="text-sm mt-0.5" style={{ color: C.inkSoft, maxWidth: 640 }}>{help}</div>}
+      </div>
+      {right}
+    </div>
+  );
+}
+
+/** A one-line plain-language note under a card title. */
+export function Help({ children }) {
+  return <div className="text-xs -mt-2 mb-3" style={{ color: C.inkSoft }}>{children}</div>;
 }
