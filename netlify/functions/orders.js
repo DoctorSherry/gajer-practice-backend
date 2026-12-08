@@ -4,6 +4,7 @@ const { verifyRequest } = require("./_lib/auth");
 const { rowsToObjects, json, errorResponse, corsHeaders } = require("./_lib/rows");
 
 const { readPauseMap, shiftedShipDate, daysBetween, todayNY } = require("./_lib/pause");
+const { loadSettings, tz, numSetting, membershipTiers } = require("./_lib/settings");
 
 const ORDERS_RANGE = process.env.ORDERS_RANGE || "Orders";
 const PATIENTS_RANGE = process.env.PATIENTS_RANGE || "Patients";
@@ -20,7 +21,30 @@ const COLUMNS = [
   "Collection Method", "Ordered", "Instructions Sent", "Notes", "Doctor", "LineID", "VisitID",
   "Is Membership", "Supply Interval Days", "Total Shipments", "Shipments Sent", "Next Ship Due", "Last Shipment By",
   "Removed By",
+  // Supplier-ordering columns (added when Peptide Ops was merged in) — always appended at the end.
+  "Supplier Order #", "Ordered By", "Order Date", "Expected Arrival", "Received Date", "Tracking", "Actual Cost",
 ];
+
+/** 0 -> A, 25 -> Z, 26 -> AA (the Orders tab is now wider than 26 columns). */
+function colLetter(i) {
+  let n = i + 1, s = "";
+  while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+const LAST_COL = colLetter(COLUMNS.length - 1);
+
+// Make sure the sheet's header row has every column above (older sheets stop at "Removed By").
+// Runs at most once per warm server instance; only ever writes the missing header cells.
+let headersChecked = false;
+async function ensureOrderHeaders(sheetId) {
+  if (headersChecked) return;
+  const rows = await readRange(sheetId, `${ORDERS_RANGE}!1:1`);
+  const have = (rows[0] || []).map((h) => (h || "").toString().trim());
+  for (let i = 0; i < COLUMNS.length; i++) {
+    if (!have[i]) await updateRange(sheetId, `${ORDERS_RANGE}!${colLetter(i)}1`, [COLUMNS[i]]);
+  }
+  headersChecked = true;
+}
 
 /** Turns Type/Payment/Ordered/Instructions into one glance-able status word —
  * this is what shows in the sheet's Status column, and what the app's Orders
@@ -42,14 +66,50 @@ function computeShipmentStatus(f, todayStr) {
   if (total > 0 && sent >= total) return "Membership Complete";
   if (!f.nextShipDue) return "Scheduled";
   const due = new Date(f.nextShipDue);
-  const today = new Date(todayStr || new Date().toLocaleDateString("en-US", { timeZone: "America/New_York" }));
+  const today = new Date(todayStr || new Date().toLocaleDateString("en-US", { timeZone: tz() }));
   const diffDays = Math.round((due - today) / 86400000);
   if (diffDays < 0) return "Overdue";
   if (diffDays === 0) return "Due Today";
-  if (diffDays <= 3) return "Due Soon";
+  if (diffDays <= numSetting("shipment_due_soon_days")) return "Due Soon";
   return "Scheduled";
 }
 
+
+/** Where a paid order stands with the supplier: To order → In transit → Late (past its expected date) → Received.
+ * Blank for consultations and for orders that aren't paid yet. Separate from the main Status so nothing downstream changes. */
+function computeSupplyStatus(f, todayStr) {
+  if (f.type !== "purchase" || f.paymentStatus !== "paid") return "";
+  if (f.ordered !== "Y") return "To order";
+  if (f.receivedDate) return "Received";
+  const due = f.expectedArrival ? new Date(f.expectedArrival) : null;
+  const today = new Date(todayStr || new Date().toLocaleDateString("en-US", { timeZone: tz() }));
+  if (due && !isNaN(due) && Math.round((today - due) / 86400000) > numSetting("supplier_late_after_days")) return "Late";
+  return "In transit";
+}
+
+/** Any real date as M/D/YYYY (accepts a date picker's YYYY-MM-DD too); "" stays ""; anything else -> null. */
+function cleanDate(v) {
+  const s = String(v ?? "").trim();
+  if (s === "") return "";
+  let y, m, d;
+  let hit = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (hit) { y = +hit[1]; m = +hit[2]; d = +hit[3]; }
+  else {
+    hit = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (!hit) return null;
+    m = +hit[1]; d = +hit[2]; y = +hit[3];
+  }
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  if (y < 2020 || y > 2100) return null;
+  return `${m}/${d}/${y}`;
+}
+function cleanText(v, max) { return String(v ?? "").trim().slice(0, max || 120); }
+function cleanMoney(v) {
+  if (v === "" || v === null || v === undefined) return "";
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 && n < 1000000 ? Math.round(n * 100) / 100 : null;
+}
 
 /** "10% off" / "$25.00 off" — shown in Notes so whoever collects payment knows why the price is lower. */
 function discountNote(d) {
@@ -59,13 +119,15 @@ function discountNote(d) {
   return d.type === "percent" ? `Discount applied: ${v}% off` : `Discount applied: $${v.toFixed(2)} off`;
 }
 
-/** Membership tier wording for Notes — says why a line costs $0 or less, so whoever collects payment isn't confused. */
+/** Membership tier wording for Notes — says why a line costs $0 or less, so whoever collects payment isn't confused.
+ * Labels and percentages come from the Membership tab. */
 function tierNote(l) {
   const t = Number(l && l.tier);
-  if (!t || t < 1 || t > 3) return "";
-  const ack = t === 1 && l.tier1Ack ? " · Patient acknowledged: peptide selections are final, no refunds or changes" : "";
-  if (l.covered) return `Tier ${t} membership: covered`;
-  return (t === 1 ? `Tier ${t} membership: 10% off` : `Tier ${t} membership`) + ack;
+  const row = membershipTiers().find((x) => x.tier === t);
+  if (!row || row.tier === 0) return "";
+  const ack = row.percentOff > 0 && row.slots === 0 && l.tier1Ack ? " · Patient acknowledged: peptide selections are final, no refunds or changes" : "";
+  if (l.covered) return `${row.label} membership: covered`;
+  return (row.percentOff > 0 ? `${row.label} membership: ${row.percentOff}% off` : `${row.label} membership`) + ack;
 }
 
 /** Joins the non-empty note parts with " · " */
@@ -107,6 +169,8 @@ function rowFromFields(f) {
     f.isMembership || "N", f.supplyIntervalDays || "", f.totalShipments || "", f.shipmentsSent || 0, f.nextShipDue || "",
     f.lastShipmentBy || "",
     f.removedBy || "",
+    f.supplierOrderNo || "", f.orderedBy || "", f.orderDate || "", f.expectedArrival || "",
+    f.receivedDate || "", f.tracking || "", f.actualCost === 0 || f.actualCost ? f.actualCost : "",
   ];
 }
 
@@ -125,6 +189,10 @@ function fieldsFromRow(r) {
     nextShipDue: r["Next Ship Due"] || "",
     lastShipmentBy: r["Last Shipment By"] || "",
     removedBy: r["Removed By"] || "",
+    supplierOrderNo: r["Supplier Order #"] || "", orderedBy: r["Ordered By"] || "",
+    orderDate: r["Order Date"] || "", expectedArrival: r["Expected Arrival"] || "",
+    receivedDate: r["Received Date"] || "", tracking: r["Tracking"] || "",
+    actualCost: r["Actual Cost"] === undefined || r["Actual Cost"] === "" ? "" : Number(r["Actual Cost"]) || 0,
   };
 }
 
@@ -135,7 +203,7 @@ async function shiftPatientShipments(sheetId, patientId, pausedSince, who) {
   const days = daysBetween(pausedSince, today);
   const raw = await readRange(sheetId, ORDERS_RANGE);
   const objs = rowsToObjects(raw);
-  const lastC = String.fromCharCode(65 + COLUMNS.length - 1);
+  const lastC = LAST_COL;
   let shifted = 0, failed = 0;
   for (let i = 0; i < objs.length; i++) {
     const f = fieldsFromRow(objs[i]);
@@ -156,20 +224,21 @@ exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return { statusCode: 204, headers: corsHeaders(), body: "" };
   try {
     const doctor = await verifyRequest(event);
+    await loadSettings();
 
     if (event.httpMethod === "GET") {
       const patientId = (event.queryStringParameters || {}).patientId;
       const rows = await readRange(process.env.APP_DATA_SHEET_ID, ORDERS_RANGE);
       let orders = rowsToObjects(rows).filter((r) => r.LineID).map(fieldsFromRow).filter((o) => !o.removedBy); // removed rows stay in the sheet, marked, but never show in the app
       if (patientId) orders = orders.filter((o) => o.patient === patientId);
-      const today = new Date().toLocaleDateString("en-US", { timeZone: "America/New_York" });
+      const today = new Date().toLocaleDateString("en-US", { timeZone: tz() });
       // Orders for a paused patient show "Paused" instead of a due date; the pause map is best-effort
       // (if it can't be read, orders still load with their normal status).
       let paused = {};
       try { paused = await readPauseMap(readRange, process.env.APP_DATA_SHEET_ID, PATIENTS_RANGE); } catch { paused = {}; }
       orders = orders.map((o) => {
         const s = computeShipmentStatus(o, today);
-        return { ...o, shipmentStatus: s && s !== "Membership Complete" && paused[o.patient] ? "Paused" : s };
+        return { ...o, shipmentStatus: s && s !== "Membership Complete" && paused[o.patient] ? "Paused" : s, supplyStatus: computeSupplyStatus(o, today) };
       });
       orders.sort((a, b) => new Date(b.date) - new Date(a.date));
       return json(200, { orders });
@@ -189,7 +258,7 @@ exports.handler = async (event) => {
       // When the saved quote's ID is passed in, reuse it as the VisitID so removing that
       // quote later can also remove the orders made with it.
       const visitId = typeof quoteId === "string" && quoteId.length > 0 && quoteId.length <= 100 ? quoteId : crypto.randomUUID();
-      const date = new Date().toLocaleDateString("en-US", { timeZone: "America/New_York" });
+      const date = new Date().toLocaleDateString("en-US", { timeZone: tz() });
 
       const rows = lines.map((l) => {
         const isMembership = l.isMembership ? "Y" : "N";
@@ -220,17 +289,20 @@ exports.handler = async (event) => {
         });
       });
 
+      await ensureOrderHeaders(process.env.APP_DATA_SHEET_ID);
       await appendRows(process.env.APP_DATA_SHEET_ID, ORDERS_RANGE, rows);
       return json(201, { visitId, count: rows.length });
     }
 
     if (event.httpMethod === "PATCH") {
       const body = JSON.parse(event.body || "{}");
-      const { lineId, paymentStatus, paymentDate, collectionMethod, ordered, instructionsSent, notes, type, markShipmentSent, totalShipments, supplyIntervalDays, remove, visitId: removeVisitId, pushNextShipTo } = body;
+      const { lineId, paymentStatus, paymentDate, collectionMethod, ordered, instructionsSent, notes, type, markShipmentSent, totalShipments, supplyIntervalDays, remove, visitId: removeVisitId, pushNextShipTo,
+        supplierOrderNo, expectedArrival, receivedDate, tracking, actualCost } = body;
+      await ensureOrderHeaders(process.env.APP_DATA_SHEET_ID);
 
       // Remove every order made from one saved quote (used when a plan is removed from history).
       if (remove && removeVisitId && !lineId) {
-        const marker = `${doctor.name} · ${new Date().toLocaleDateString("en-US", { timeZone: "America/New_York" })}`;
+        const marker = `${doctor.name} · ${new Date().toLocaleDateString("en-US", { timeZone: tz() })}`;
         const allRows = await readRange(process.env.APP_DATA_SHEET_ID, ORDERS_RANGE);
         const objs = rowsToObjects(allRows);
         let removed = 0;
@@ -238,7 +310,7 @@ exports.handler = async (event) => {
           if (objs[i].VisitID === removeVisitId && !objs[i]["Removed By"]) {
             const f = { ...fieldsFromRow(objs[i]), removedBy: marker };
             const rowNo = i + 2;
-            const lastC = String.fromCharCode(65 + COLUMNS.length - 1);
+            const lastC = LAST_COL;
             await updateRange(process.env.APP_DATA_SHEET_ID, `${ORDERS_RANGE}!A${rowNo}:${lastC}${rowNo}`, rowFromFields(f));
             removed++;
           }
@@ -269,9 +341,42 @@ exports.handler = async (event) => {
         ...(supplyIntervalDays !== undefined ? { supplyIntervalDays: clampPositiveInt(supplyIntervalDays, existing.supplyIntervalDays) } : {}),
       };
 
+      // ---- Supplier ordering (merged in from Peptide Ops) ----
+      const todayNYStr = new Date().toLocaleDateString("en-US", { timeZone: tz() });
+      const bad = (msg) => json(400, { error: msg });
+      if (supplierOrderNo !== undefined) updated.supplierOrderNo = cleanText(supplierOrderNo, 60);
+      if (tracking !== undefined) updated.tracking = cleanText(tracking, 120);
+      if (expectedArrival !== undefined) {
+        const d = cleanDate(expectedArrival);
+        if (d === null) return bad("Expected arrival must be a real date.");
+        updated.expectedArrival = d;
+      }
+      if (receivedDate !== undefined) {
+        const d = cleanDate(receivedDate);
+        if (d === null) return bad("Received date must be a real date.");
+        updated.receivedDate = d;
+      }
+      if (actualCost !== undefined) {
+        const c = cleanMoney(actualCost);
+        if (c === null) return bad("Actual cost must be a number.");
+        updated.actualCost = c;
+      }
+      // Ticking "Ordered" stamps who and when; un-ticking clears the supplier details so a re-order starts clean.
+      if (ordered === "Y" && existing.ordered !== "Y") {
+        updated.orderDate = todayNYStr;
+        updated.orderedBy = doctor.name;
+      }
+      if (ordered === "N" && existing.ordered === "Y") {
+        updated.orderDate = ""; updated.orderedBy = ""; updated.receivedDate = "";
+      }
+      // Marking received also implies it was ordered.
+      if (receivedDate !== undefined && updated.receivedDate && updated.ordered !== "Y") {
+        updated.ordered = "Y"; updated.orderDate = updated.orderDate || todayNYStr; updated.orderedBy = updated.orderedBy || doctor.name;
+      }
+
       // If a typo'd total was raised after the course already finished, the
       // order is active again — schedule the next shipment so it has a due date.
-      const todayStr = new Date().toLocaleDateString("en-US", { timeZone: "America/New_York" });
+      const todayStr = new Date().toLocaleDateString("en-US", { timeZone: tz() });
       if (
         existing.isMembership === "Y" &&
         totalShipments !== undefined &&
@@ -279,7 +384,7 @@ exports.handler = async (event) => {
         Number(updated.shipmentsSent) < Number(updated.totalShipments)
       ) {
         updated.nextShipDue = new Date(Date.now() + (Number(updated.supplyIntervalDays) || 30) * 86400000)
-          .toLocaleDateString("en-US", { timeZone: "America/New_York" });
+          .toLocaleDateString("en-US", { timeZone: tz() });
       }
       // If the total was lowered to what's already been sent, nothing more is due.
       if (existing.isMembership === "Y" && Number(updated.shipmentsSent) >= Number(updated.totalShipments)) {
@@ -302,7 +407,7 @@ exports.handler = async (event) => {
         updated.nextShipDue = sentCount >= total
           ? ""
           : new Date(Date.now() + (Number(existing.supplyIntervalDays) || 30) * 86400000)
-              .toLocaleDateString("en-US", { timeZone: "America/New_York" });
+              .toLocaleDateString("en-US", { timeZone: tz() });
         updated.lastShipmentBy = `${doctor.name} · ${todayStr}`; // name from verified sign-in, never client-supplied
       }
 
@@ -320,7 +425,7 @@ exports.handler = async (event) => {
       if (remove) updated.removedBy = `${doctor.name} · ${todayStr}`;
 
       const sheetRowNumber = rowIndex + 2; // +1 for header row, +1 for 1-based indexing
-      const lastCol = String.fromCharCode(65 + COLUMNS.length - 1);
+      const lastCol = LAST_COL;
       await updateRange(process.env.APP_DATA_SHEET_ID, `${ORDERS_RANGE}!A${sheetRowNumber}:${lastCol}${sheetRowNumber}`, rowFromFields(updated));
 
       return json(200, {
@@ -334,6 +439,12 @@ exports.handler = async (event) => {
         supplyIntervalDays: updated.supplyIntervalDays,
         lastShipmentBy: updated.lastShipmentBy,
         notes: updated.notes,
+        supplyStatus: computeSupplyStatus(updated, todayStr),
+        supplierOrderNo: updated.supplierOrderNo, orderedBy: updated.orderedBy, orderDate: updated.orderDate,
+        expectedArrival: updated.expectedArrival, receivedDate: updated.receivedDate,
+        tracking: updated.tracking, actualCost: updated.actualCost,
+        ordered: updated.ordered, paymentStatus: updated.paymentStatus, paymentDate: updated.paymentDate,
+        collectionMethod: updated.collectionMethod, instructionsSent: updated.instructionsSent,
       });
     }
 

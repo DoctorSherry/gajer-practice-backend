@@ -1,10 +1,13 @@
 // Membership pause helpers. A pause lives on the patient's own row of the Patients tab
 // ("Paused Since" / "Paused By" columns, added on first use). It stays until someone restarts it.
 
-const PAUSE_LIMIT_DAYS = 60; // Patrick: a pause can last up to 60 days to begin with
+const { tz, numSetting } = require("./settings");
+
+// The pause limit and the time zone come from the Settings tab (pause_limit_days, timezone).
+const pauseLimitDays = () => numSetting("pause_limit_days");
 
 function todayNY() {
-  return new Date().toLocaleDateString("en-US", { timeZone: "America/New_York" });
+  return new Date().toLocaleDateString("en-US", { timeZone: tz() });
 }
 
 // "M/D/YYYY" -> UTC midnight ms, or null
@@ -52,4 +55,4 @@ async function readPauseMap(readRange, sheetId, patientsRange) {
   return map;
 }
 
-module.exports = { PAUSE_LIMIT_DAYS, todayNY, parseMDY, formatMDY, daysBetween, shiftedShipDate, readPauseMap };
+module.exports = { pauseLimitDays, todayNY, parseMDY, formatMDY, daysBetween, shiftedShipDate, readPauseMap };

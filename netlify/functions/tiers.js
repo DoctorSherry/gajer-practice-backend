@@ -1,7 +1,8 @@
 const { readRange, appendRow, updateRange } = require("./_lib/sheets");
 const { verifyRequest } = require("./_lib/auth");
 const { json, errorResponse, corsHeaders } = require("./_lib/rows");
-const { PAUSE_LIMIT_DAYS, todayNY, daysBetween } = require("./_lib/pause");
+const { pauseLimitDays, todayNY, daysBetween } = require("./_lib/pause");
+const { loadSettings, tz, membershipTiers } = require("./_lib/settings");
 const { shiftPatientShipments } = require("./orders");
 
 const PATIENTS_RANGE = process.env.PATIENTS_RANGE || "Patients";
@@ -20,7 +21,7 @@ function colLetter(i) {
 
 function parseTier(v) {
   const n = Number(v);
-  return Number.isInteger(n) && n >= 0 && n <= 3 ? n : 0;
+  return Number.isInteger(n) && membershipTiers().some((t) => t.tier === n) ? n : 0;
 }
 
 async function ensureColumn(sheetId, headers, name) {
@@ -57,7 +58,7 @@ async function handlePause(action, patientId, doctor, sheetId) {
     const rowNo = rowIdx + 1;
     await updateRange(sheetId, `${PATIENTS_RANGE}!${colLetter(pauseIdx)}${rowNo}`, [today]);
     await updateRange(sheetId, `${PATIENTS_RANGE}!${colLetter(byIdx)}${rowNo}`, [`${who} · ${today}`]);
-    return json(200, { patientId, pausedSince: today, pausedDays: 0, pauseLimitDays: PAUSE_LIMIT_DAYS });
+    return json(200, { patientId, pausedSince: today, pausedDays: 0, pauseLimitDays: pauseLimitDays() });
   }
 
   // resume
@@ -69,13 +70,14 @@ async function handlePause(action, patientId, doctor, sheetId) {
   const byIdx = headers.indexOf("Paused By");
   if (byIdx !== -1) await updateRange(sheetId, `${PATIENTS_RANGE}!${colLetter(byIdx)}${rowNo}`, [`Restarted by ${who} · ${today}`]);
   const result = await shiftPatientShipments(sheetId, patientId, pausedSince, who);
-  return json(200, { patientId, pausedSince: "", pausedDays: 0, pausedForDays: result.days, shipmentsMoved: result.shifted, shipmentsNotMoved: result.failed, pauseLimitDays: PAUSE_LIMIT_DAYS });
+  return json(200, { patientId, pausedSince: "", pausedDays: 0, pausedForDays: result.days, shipmentsMoved: result.shifted, shipmentsNotMoved: result.failed, pauseLimitDays: pauseLimitDays() });
 }
 
 exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return { statusCode: 204, headers: corsHeaders(), body: "" };
   try {
     const doctor = await verifyRequest(event);
+    await loadSettings();
     const sheetId = process.env.APP_DATA_SHEET_ID;
 
     if (event.httpMethod === "GET") {
@@ -94,7 +96,7 @@ exports.handler = async (event) => {
         if (ps) paused[r[0]] = ps; else delete paused[r[0]];
       });
       const today = todayNY();
-      const pauseInfo = (id) => (paused[id] ? { pausedSince: paused[id], pausedDays: daysBetween(paused[id], today), pauseLimitDays: PAUSE_LIMIT_DAYS } : { pausedSince: "", pausedDays: 0, pauseLimitDays: PAUSE_LIMIT_DAYS });
+      const pauseInfo = (id) => (paused[id] ? { pausedSince: paused[id], pausedDays: daysBetween(paused[id], today), pauseLimitDays: pauseLimitDays() } : { pausedSince: "", pausedDays: 0, pauseLimitDays: pauseLimitDays() });
       if (patientId) return json(200, { patientId, tier: tiers[patientId] || 0, ...pauseInfo(patientId) });
       return json(200, { tiers, paused });
     }
@@ -108,7 +110,7 @@ exports.handler = async (event) => {
       const tierNum = typeof raw === "number" ? raw : (typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN);
       if (!patientId) return json(400, { error: "patientId is required" });
       if (body.action === "pause" || body.action === "resume") return handlePause(body.action, patientId, doctor, sheetId);
-      if (!Number.isInteger(tierNum) || tierNum < 0 || tierNum > 3) return json(400, { error: "tier must be 0, 1, 2 or 3" });
+      if (!Number.isInteger(tierNum) || !membershipTiers().some((t) => t.tier === tierNum)) return json(400, { error: `tier must be one of: ${membershipTiers().map((t) => t.tier).join(", ")}` });
 
       const rows = await readRange(sheetId, PATIENTS_RANGE);
       if (!rows.length) return json(500, { error: `The ${PATIENTS_RANGE} tab has no header row.` });
@@ -135,7 +137,7 @@ exports.handler = async (event) => {
       }
 
       const qIdx = headers.indexOf("QuoteID");
-      const marker = `${doctor.name} · ${new Date().toLocaleDateString("en-US", { timeZone: "America/New_York" })}`;
+      const marker = `${doctor.name} · ${new Date().toLocaleDateString("en-US", { timeZone: tz() })}`;
       const rowIdx = rows.findIndex((r, i) => i > 0 && r[0] === patientId && (qIdx === -1 || !r[qIdx]));
 
       if (rowIdx === -1) {

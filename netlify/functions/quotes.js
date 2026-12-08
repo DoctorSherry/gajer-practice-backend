@@ -2,11 +2,40 @@ const crypto = require("crypto");
 const { readRange, appendRow, updateRange } = require("./_lib/sheets");
 const { verifyRequest } = require("./_lib/auth");
 const { rowsToObjects, json, errorResponse, corsHeaders } = require("./_lib/rows");
+const { loadSettings, tz } = require("./_lib/settings");
 
 const QUOTES_RANGE = process.env.QUOTES_RANGE || "Quotes";       // consultation-only records
 const PATIENTS_RANGE = process.env.PATIENTS_RANGE || "Patients"; // purchased records live here too
 
 const TYPE_LABELS = { single: "Single Peptide", plan: "Treatment Plan", customblend: "Custom Blend" };
+
+// Version tracking columns (added on first use, at the end of each tab's header row):
+//   Replaces QuoteID | Revision Reason | Superseded By
+// A revised plan points back at the one it replaces; the replaced one is stamped "Superseded By" the new one.
+const EXTRA_COLS = ["Replaces QuoteID", "Revision Reason", "Superseded By"];
+
+async function ensureExtraColumns(sheetId, tab) {
+  const rows = await readRange(sheetId, `${tab}!1:1`);
+  const headers = (rows[0] || []).map((h) => (h || "").toString().trim());
+  for (const name of EXTRA_COLS) {
+    if (!headers.includes(name)) {
+      await updateRange(sheetId, `${tab}!${colLetter(headers.length)}1`, [name]);
+      headers.push(name);
+    }
+  }
+  return headers;
+}
+
+// Place the extra values at their header positions and pad the row so nothing shifts left.
+function withExtras(baseRow, headers, extras) {
+  const row = baseRow.slice();
+  EXTRA_COLS.forEach((name) => {
+    const idx = headers.indexOf(name);
+    while (row.length <= idx) row.push("");
+    row[idx] = extras[name] || "";
+  });
+  return row;
+}
 
 // Quotes tab header row:
 //   QuoteID | PatientID | Type | BlendName | Doctor | Timestamp | LinesJSON | ScheduleJSON | TotalOffice | TotalPatient | Summary
@@ -28,6 +57,7 @@ exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return { statusCode: 204, headers: corsHeaders(), body: "" };
   try {
     const doctor = await verifyRequest(event);
+    await loadSettings();
 
     if (event.httpMethod === "GET") {
       const patientId = (event.queryStringParameters || {}).patientId;
@@ -47,6 +77,10 @@ exports.handler = async (event) => {
         .map((r) => toRecord(r, "purchased"));
 
       const records = [...consultations, ...purchases].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+      // Version number = how many plans came before it in its replace-chain, plus one.
+      const byId = Object.fromEntries(records.map((r) => [r.id, r]));
+      const depth = (r, seen = new Set()) => (r.replaces && byId[r.replaces] && !seen.has(r.id) ? 1 + depth(byId[r.replaces], seen.add(r.id)) : 1);
+      records.forEach((r) => { r.revision = depth(r); });
 
       return json(200, { records });
     }
@@ -54,6 +88,8 @@ exports.handler = async (event) => {
     if (event.httpMethod === "POST") {
       const body = JSON.parse(event.body || "{}");
       const { patientId, type, blendName, schedule, lines, totalOffice, totalPatient, status } = body;
+      const replacesQuoteId = typeof body.replacesQuoteId === "string" ? body.replacesQuoteId.slice(0, 100) : "";
+      const revisionReason = typeof body.revisionReason === "string" ? body.revisionReason.trim().slice(0, 200) : "";
       if (!patientId || !type || !Array.isArray(lines)) {
         return json(400, { error: "patientId, type, and lines[] are required" });
       }
@@ -73,22 +109,27 @@ exports.handler = async (event) => {
       const linesJSON = JSON.stringify(lines);
       const scheduleJSON = schedule ? JSON.stringify(schedule) : ""; // blank cell instead of the literal text "null"
 
+      const tab = isPurchased ? PATIENTS_RANGE : QUOTES_RANGE;
+      const headers = await ensureExtraColumns(process.env.APP_DATA_SHEET_ID, tab);
+      const extras = { "Replaces QuoteID": replacesQuoteId, "Revision Reason": revisionReason };
       if (isPurchased) {
-        await appendRow(process.env.APP_DATA_SHEET_ID, PATIENTS_RANGE, [
+        await appendRow(process.env.APP_DATA_SHEET_ID, PATIENTS_RANGE, withExtras([
           record.patientId, "", "", // PatientID / CreatedBy (n/a) / CreatedAt (n/a) for a purchase row
           record.id, record.type, record.blendName, record.doctor, record.timestamp,
           linesJSON, scheduleJSON,
           Number(totalOffice) || 0, Number(totalPatient) || 0,
           summary,
-        ]);
+        ], headers, extras));
       } else {
-        await appendRow(process.env.APP_DATA_SHEET_ID, QUOTES_RANGE, [
+        await appendRow(process.env.APP_DATA_SHEET_ID, QUOTES_RANGE, withExtras([
           record.id, record.patientId, record.type, record.blendName, record.doctor, record.timestamp,
           linesJSON, scheduleJSON,
           Number(totalOffice) || 0, Number(totalPatient) || 0,
           summary,
-        ]);
+        ], headers, extras));
       }
+      record.replaces = replacesQuoteId || undefined;
+      record.revisionReason = revisionReason || undefined;
 
       return json(201, { ...record, lines, schedule, totalOffice, totalPatient });
     }
@@ -96,9 +137,25 @@ exports.handler = async (event) => {
     if (event.httpMethod === "PATCH") {
       // Remove a saved quote/plan from a patient's history. The row is kept in the
       // sheet and marked "Removed By" — nothing is erased, it just stops showing in the app.
-      const { quoteId, remove } = JSON.parse(event.body || "{}");
+      const { quoteId, remove, supersededBy } = JSON.parse(event.body || "{}");
+      if (quoteId && supersededBy && !remove) {
+        // Stamp an older quote as replaced by a newer one (nothing is erased).
+        const stamp = `${String(supersededBy).slice(0, 100)}`;
+        for (const tab of [QUOTES_RANGE, PATIENTS_RANGE]) {
+          const rows = await readRange(process.env.APP_DATA_SHEET_ID, tab);
+          if (!rows.length) continue;
+          const hdr = (rows[0] || []).map((h) => (h || "").toString().trim());
+          const qi = hdr.indexOf("QuoteID");
+          const rowIdx = rows.findIndex((r, i) => i > 0 && r[qi] === quoteId);
+          if (qi === -1 || rowIdx === -1) continue;
+          const headers = await ensureExtraColumns(process.env.APP_DATA_SHEET_ID, tab);
+          await updateRange(process.env.APP_DATA_SHEET_ID, `${tab}!${colLetter(headers.indexOf("Superseded By"))}${rowIdx + 1}`, [stamp]);
+          return json(200, { quoteId, supersededBy: stamp });
+        }
+        return json(404, { error: "No saved record found with that ID" });
+      }
       if (!quoteId || !remove) return json(400, { error: "quoteId and remove:true are required" });
-      const marker = `${doctor.name} · ${new Date().toLocaleDateString("en-US", { timeZone: "America/New_York" })}`;
+      const marker = `${doctor.name} · ${new Date().toLocaleDateString("en-US", { timeZone: tz() })}`;
       for (const tab of [QUOTES_RANGE, PATIENTS_RANGE]) {
         const rows = await readRange(process.env.APP_DATA_SHEET_ID, tab);
         if (!rows.length) continue;
@@ -145,7 +202,7 @@ function formatNeatTimestamp(date) {
   return date.toLocaleString("en-US", {
     year: "numeric", month: "short", day: "numeric",
     hour: "numeric", minute: "2-digit", hour12: true,
-    timeZone: "America/New_York",
+    timeZone: tz(),
   });
 }
 
@@ -162,6 +219,9 @@ function toRecord(r, status) {
     totalOffice: Number(r.TotalOffice) || 0,
     totalPatient: Number(r.TotalPatient) || 0,
     status,
+    replaces: r["Replaces QuoteID"] || undefined,
+    revisionReason: r["Revision Reason"] || undefined,
+    supersededBy: r["Superseded By"] || undefined,
   };
 }
 

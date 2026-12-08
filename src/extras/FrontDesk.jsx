@@ -1,0 +1,93 @@
+import React, { useMemo, useState } from "react";
+import { Loader2, RefreshCw } from "lucide-react";
+import { C, FONT_MONO, money } from "../theme";
+import { Card, Pill, Empty, Btn, SearchBox } from "./ui";
+import { pendingPayments, paidToday, todayString } from "./ordersLogic";
+
+/* Front desk: purchases the doctor has sent over that still need payment.
+   Payment methods, the "overdue after N days" rule and the time zone all come from the sheets via /api/config. */
+export default function FrontDesk({ orders, loading, error, onReload, config, onUpdate, onOpenPatient }) {
+  const settings = config?.settings || {};
+  const methods = config?.paymentMethods || [];
+  const [query, setQuery] = useState("");
+  const [method, setMethod] = useState({}); // visit key -> chosen method
+  const [busy, setBusy] = useState(null);
+
+  const groups = useMemo(
+    () => pendingPayments(orders, settings.timezone, settings.pending_payment_alert_days),
+    [orders, settings.timezone, settings.pending_payment_alert_days]
+  );
+  const q = query.trim().toLowerCase();
+  const shown = q ? groups.filter((g) => g.patient.toLowerCase().includes(q) || g.lines.some((l) => (l.peptide || "").toLowerCase().includes(q))) : groups;
+  const done = useMemo(() => paidToday(orders, settings.timezone), [orders, settings.timezone]);
+  const totalDue = groups.reduce((n, g) => n + g.total, 0);
+
+  async function record(g) {
+    const m = method[g.key];
+    if (!m) return;
+    setBusy(g.key);
+    const today = todayString(settings.timezone);
+    for (const l of g.lines) {
+      const ok = await onUpdate(l.lineId, { paymentStatus: "paid", paymentDate: today, collectionMethod: m });
+      if (!ok) break;
+    }
+    setBusy(null);
+  }
+
+  return (
+    <div className="flex flex-col gap-4 tgp-tab-content">
+      <Card
+        eyebrow="Front desk"
+        title={groups.length ? `${groups.length} waiting for payment · ${money(totalDue)}` : "Nothing waiting for payment"}
+        right={
+          <div className="flex items-center gap-2">
+            <SearchBox value={query} onChange={setQuery} placeholder="Find a patient or peptide…" />
+            <Btn kind="ghost" onClick={onReload} title="Refresh"><RefreshCw size={12} /></Btn>
+          </div>
+        }
+      >
+        {error && <div className="text-sm mb-3" style={{ color: C.clay }}>{error}</div>}
+        {loading && groups.length === 0 && <div className="flex items-center gap-2 text-sm" style={{ color: C.inkSoft }}><Loader2 size={14} className="tgp-spin" /> Loading…</div>}
+        {!loading && shown.length === 0 && <Empty>{q ? "No match." : "When a doctor marks a plan as purchased it shows up here."}</Empty>}
+        <div className="flex flex-col gap-3">
+          {shown.map((g) => (
+            <div key={g.key} className="rounded-lg p-3" style={{ border: `1px solid ${g.overdue ? C.clay : C.line}`, background: g.overdue ? C.claySoft : "transparent" }}>
+              <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button className="text-sm font-semibold underline-offset-2 hover:underline" style={{ color: C.ink }} onClick={() => onOpenPatient(g.patient)}>{g.patient}</button>
+                  <span className="text-xs" style={{ color: C.inkSoft }}>sent {g.date}{g.doctor ? ` by ${g.doctor}` : ""}</span>
+                  {g.overdue
+                    ? <Pill tone="red">{g.daysWaiting} days waiting</Pill>
+                    : <Pill tone="amber">{g.daysWaiting === 0 ? "today" : `${g.daysWaiting} day${g.daysWaiting === 1 ? "" : "s"}`}</Pill>}
+                </div>
+                <div className="text-base font-semibold" style={{ fontFamily: FONT_MONO }}>{money(g.total)}</div>
+              </div>
+              <div className="text-xs mb-2" style={{ color: C.inkSoft }}>
+                {g.lines.map((l) => `${l.peptide} ${money(Number(l.patientPrice) || 0)}`).join(" · ")}
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  value={method[g.key] || ""} onChange={(e) => setMethod((m) => ({ ...m, [g.key]: e.target.value }))}
+                  className="text-xs px-2 py-1.5 rounded-md outline-none" style={{ border: `1px solid ${C.line}`, background: C.card }}
+                >
+                  <option value="">How did they pay?</option>
+                  {methods.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+                <Btn kind="good" disabled={!method[g.key] || busy === g.key} onClick={() => record(g)}>{busy === g.key ? "Saving…" : "Record payment"}</Btn>
+                {methods.length === 0 && <span className="text-xs" style={{ color: C.clay }}>No payment methods found in the journal sheet.</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {done.length > 0 && (
+        <Card eyebrow="Today" title={`Paid today · ${done.length} line${done.length === 1 ? "" : "s"}`}>
+          <div className="text-xs flex flex-col gap-1" style={{ color: C.inkSoft }}>
+            {done.map((o) => <div key={o.lineId}>{o.patient} · {o.peptide} · {money(Number(o.patientPrice) || 0)} · {o.collectionMethod || "—"}</div>)}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
