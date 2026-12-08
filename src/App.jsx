@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Papa from "papaparse";
+import HomeDashboard from "./extras/HomeDashboard";
+import FrontDesk from "./extras/FrontDesk";
+import Ordering from "./extras/Ordering";
+import AssistantChat from "./extras/AssistantChat";
+import { pendingPayments, bySupply } from "./extras/ordersLogic";
+import { C, FONT_DISPLAY, FONT_ACCENT, FONT_BODY, FONT_MONO, money } from "./theme";
 import {
   Search, User, Plus, X, Printer, History as HistoryIcon, Upload,
   ChevronRight, TrendingDown, TrendingUp, Save, Trash2, AlertCircle,
@@ -10,26 +16,6 @@ import {
    DESIGN TOKENS — pulled from The Gajer Practice brand deck
    (TGP01_Logo_Update.pdf): cream, camel, olive/sage, dusty blush
 --------------------------------------------------------------- */
-const C = {
-  ink: "#1E1B17",
-  inkSoft: "#7A7267",
-  paper: "#F5EFE3",
-  card: "#FFFFFF",
-  line: "#E3DCCF",
-  teal: "#3A352E",      // primary accent — warm charcoal (echoes the brand's black-ink wordmark)
-  tealDark: "#211D18",  // deepest charcoal — hover/emphasis, ledger totals, print headers
-  tealSoft: "#EAE5DA",  // soft warm-grey background for selected/active rows
-  amber: "#A9781F",     // rich gold — premium/emphasis accents (eyebrows, totals, templates)
-  amberSoft: "#F3E7C4", // soft warm-gold background
-  clay: "#B5715C",      // "highest cost" / alerts (brand dusty blush) — unchanged
-  claySoft: "#F6E2DA",  // soft blush background — unchanged
-  success: "#1B7A5A",   // reserved accent — "best value" and positive confirmations only
-  successSoft: "#DCEFE6",
-};
-const FONT_DISPLAY = '"Archivo", "Segoe UI", Helvetica, Arial, sans-serif';
-const FONT_ACCENT = '"Reckless Neue", "Cormorant Garamond", Georgia, serif'; // Reckless Neue is licensed — Cormorant is the stand-in until the font file is supplied
-const FONT_BODY = '"Inter", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif';
-const FONT_MONO = '"IBM Plex Mono", SFMono-Regular, Consolas, Menlo, monospace';
 
 /* Brand mark — cropped from TGP01_Logo_Update.pdf, transparent background */
 const LOGO_MARK = "data:image/png;base64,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";
@@ -94,8 +80,6 @@ const SAMPLE_PROTOCOLS = [
 --------------------------------------------------------------- */
 const normalize = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-const money = (n) =>
-  isFinite(n) ? n.toLocaleString("en-US", { style: "currency", currency: "USD" }) : "—";
 const fmtMg = (n) => `${(Math.round(n * 100) / 100).toString()} mg`;
 
 // A membership is "finished" only when every shipment is out AND the order is
@@ -146,13 +130,22 @@ function scaleLinesTo(lines, target) {
 // expensive item is covered, the rest full price. Tier 3 = the three most expensive items are
 // covered, the rest full price. Covered items ship one month at a time; everything else is
 // bought as a full course.
-const TIER_LABELS = ["No membership", "Tier 1", "Tier 2", "Tier 3"];
-const TIER_COVERED_COUNT = [0, 0, 1, 3];
-const TIER_PERCENT_OFF = 10; // Tier 1 only; Tier 2/3 pay full price for what is not covered
-const tierPercentFor = (t) => (clampTier(t) === 1 ? TIER_PERCENT_OFF : 0);
+// Tier rules (labels, how many peptides each tier covers, discount %) are read from the Membership
+// tab of the App Data sheet (via /api/config) — nothing about them is written in this file.
+let TIER_CFG = []; // [{ tier, label, slots, percentOff }]
+const setTierConfig = (list) => { TIER_CFG = Array.isArray(list) ? list : []; };
+const tierRow = (t) => TIER_CFG.find((x) => x.tier === Math.round(Number(t))) || null;
+const tierLabel = (t) => (tierRow(t) ? tierRow(t).label : `Tier ${t}`);
+const tierPercentFor = (t) => (tierRow(t) ? tierRow(t).percentOff : 0);
+const tierSlots = (t) => (tierRow(t) ? tierRow(t).slots : 0);
+const tierHasSlots = (t) => tierSlots(t) > 0;                 // covered tiers ship automatically each month
+const tierNeedsAck = (t) => tierPercentFor(t) > 0 && !tierHasSlots(t); // discount-only tier: patient acknowledges final sale
+// Named discounts (e.g. military, covered by membership) come from the Discounts tab of the journal sheet.
+let DISCOUNT_PRESETS = []; // [{ name, type: "percent"|"amount", value }]
+const setDiscountPresets = (list) => { DISCOUNT_PRESETS = Array.isArray(list) ? list : []; };
 function clampTier(t) {
   const n = Math.round(Number(t));
-  return n >= 0 && n <= 3 ? n : 0;
+  return tierRow(n) ? n : 0;
 }
 // prices: patient price of each item, in order. Returns one result per item, same order.
 function tierPricing(prices, tier) {
@@ -163,7 +156,7 @@ function tierPricing(prices, tier) {
   });
   if (t === 0) return out;
   const order = out.map((_, i) => i).sort((a, b) => (out[b].price - out[a].price) || (a - b));
-  let freeLeft = TIER_COVERED_COUNT[t];
+  let freeLeft = tierSlots(t);
   order.forEach((i) => {
     const r = out[i];
     if (r.price <= 0) return;
@@ -174,7 +167,7 @@ function tierPricing(prices, tier) {
   return out;
 }
 function tierLine(tier, r) {
-  return r.covered ? `${TIER_LABELS[tier]} membership — covered` : (tierPercentFor(tier) ? `${TIER_LABELS[tier]} membership — ${tierPercentFor(tier)}% off` : `${TIER_LABELS[tier]} membership`);
+  return r.covered ? `${tierLabel(tier)} membership — covered` : (tierPercentFor(tier) ? `${tierLabel(tier)} membership — ${tierPercentFor(tier)}% off` : `${tierLabel(tier)} membership`);
 }
 // What gets saved on a line so Orders and History know why it costs what it does.
 function tierMetaOf(tier, covered, priceBeforeTier) {
@@ -466,13 +459,28 @@ function DiscountControl({ discount, onChange, baseAmount, className = "" }) {
           <option value="percent">Percent off</option>
           <option value="amount">Dollar amount off</option>
         </select>
+        {DISCOUNT_PRESETS.length > 0 && (
+          <select
+            value={discount.label || ""}
+            onChange={(e) => {
+              const preset = DISCOUNT_PRESETS.find((d) => d.name === e.target.value);
+              onChange(preset ? { type: preset.type, value: preset.value, label: preset.name } : { type: "none", value: 0 });
+            }}
+            className="px-2 py-1 rounded-md text-xs outline-none"
+            style={{ border: `1px solid ${C.line}`, background: C.card, color: C.ink }}
+            aria-label="Named discount"
+          >
+            <option value="">Named discount…</option>
+            {DISCOUNT_PRESETS.map((d) => <option key={d.name} value={d.name}>{d.name} ({d.type === "percent" ? `${d.value}%` : money(d.value)})</option>)}
+          </select>
+        )}
         {active && (
           <>
             {discount.type === "amount" && <span>$</span>}
             <input
               type="number" min="0" step={discount.type === "percent" ? "1" : "0.01"}
               value={discount.value}
-              onChange={(e) => onChange({ ...discount, value: Math.max(0, parseFloat(e.target.value) || 0) })}
+              onChange={(e) => onChange({ type: discount.type, value: Math.max(0, parseFloat(e.target.value) || 0) })}
               className="w-24 px-2 py-1 rounded-md text-sm outline-none"
               style={{ border: `1px solid ${C.line}`, fontFamily: FONT_MONO, background: C.card }}
             />
@@ -541,7 +549,7 @@ function TierSelector({ tier, onChange, disabled, status, onRetry }) {
     <div className="flex items-center gap-2 text-xs" style={{ color: C.inkSoft }}>
       <span>Membership:</span>
       <div className="flex rounded-md overflow-hidden" style={{ border: `1px solid ${C.line}` }}>
-        {[0, 1, 2, 3].map((t) => (
+        {TIER_CFG.map((x) => x.tier).map((t) => (
           <button
             key={t}
             disabled={disabled}
@@ -549,7 +557,7 @@ function TierSelector({ tier, onChange, disabled, status, onRetry }) {
             className="px-2.5 py-1 text-xs font-medium disabled:opacity-50"
             style={{ background: tier === t ? (t === 0 ? C.inkSoft : C.teal) : "transparent", color: tier === t ? "white" : C.inkSoft }}
           >
-            {t === 0 ? "None" : `Tier ${t}`}
+            {tierLabel(t)}
           </button>
         ))}
       </div>
@@ -579,10 +587,10 @@ function ContactFields({ email, followUp, onEmail, onFollowUp, dirty, saving, er
 }
 
 // Tier 1: peptide selections are final. The patient ticks this before a purchase can be saved.
-function Tier1Notice({ ack, onChange }) {
+function Tier1Notice({ ack, onChange, tier }) {
   return (
     <div className="mt-2 p-3 rounded-lg text-sm" style={{ background: C.amberSoft, border: `1.5px solid ${C.amber}`, color: C.ink }}>
-      <div className="font-medium mb-1">Tier 1 membership: peptide selections are final</div>
+      <div className="font-medium mb-1">{tierLabel(tier)} membership: peptide selections are final</div>
       <div className="text-xs mb-2" style={{ color: C.inkSoft }}>
         Once an order is placed, the peptides chosen cannot be changed, and the order is not eligible for refunds.
       </div>
@@ -638,9 +646,16 @@ function PauseControl({ tier, pausedSince, pausedDays, limit, busy, onPause, onR
 function TierShipNote({ tier }) {
   return (
     <div className="mb-2 p-2 rounded-md text-xs" style={{ background: C.tealSoft, border: `1px solid ${C.teal}`, color: C.tealDark }}>
-      <strong>{TIER_LABELS[tier]} membership:</strong> covered peptides ship one month at a time and show up in Orders with their due dates. Anything not covered is bought as the full course.
+      <strong>{tierLabel(tier)} membership:</strong> covered peptides ship one month at a time and show up in Orders with their due dates. Anything not covered is bought as the full course.
     </div>
   );
+}
+
+// Payment methods come from the journal's Payments tab. A value already saved on an order stays selectable even if the list changes later.
+function paymentMethodOptions(cfg, current) {
+  const list = (cfg && Array.isArray(cfg.paymentMethods)) ? cfg.paymentMethods.slice() : [];
+  if (current && !list.includes(current)) list.push(current);
+  return list;
 }
 
 function StatusTag({ status }) {
@@ -679,6 +694,11 @@ export default function GajerPeptideApp() {
   const [authError, setAuthError] = useState("");
   const [catalogError, setCatalogError] = useState("");
   const [catalogLoading, setCatalogLoading] = useState(false);
+  const [appConfig, setAppConfig] = useState(null); // practice settings, membership tiers, payment methods, discounts — all from the sheets
+  const [configError, setConfigError] = useState("");
+  const [configNonce, setConfigNonce] = useState(0);
+  const [replacing, setReplacing] = useState(null); // the saved quote being revised: { id, patientId, timestamp, status }
+  const [revisionReason, setRevisionReason] = useState("");
   const [isSaving, setIsSaving] = useState(false); // blocks double-clicks while a save is in flight
   const savingRef = React.useRef(false);
   const [recordStatus, setRecordStatus] = useState("purchased"); // "consulted" | "purchased" — set right before saving any quote
@@ -696,7 +716,7 @@ export default function GajerPeptideApp() {
   const [toast, setToast] = useState(null);
   const toastTimers = React.useRef([]);
   const [patientIdError, setPatientIdError] = useState("");
-  const [activeTab, setActiveTab] = useState("search");
+  const [activeTab, setActiveTab] = useState("home");
   const [allOrders, setAllOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState("");
@@ -712,7 +732,7 @@ export default function GajerPeptideApp() {
   const [tierReload, setTierReload] = useState(0);
   const [pausedSince, setPausedSince] = useState(""); // "" = membership not paused; otherwise the M/D/YYYY the pause started
   const [pausedDays, setPausedDays] = useState(0);
-  const [pauseLimit, setPauseLimit] = useState(60);
+  const [pauseLimit, setPauseLimit] = useState(0);
   const [pauseBusy, setPauseBusy] = useState(false);
   const [tier1Ack, setTier1Ack] = useState(false); // Tier 1: patient has acknowledged "final sale, no refunds or peptide changes"
   const [contactEmail, setContactEmail] = useState(""); // where reminder emails go for the active patient
@@ -854,6 +874,25 @@ export default function GajerPeptideApp() {
     toastTimers.current.push(setTimeout(() => setToast(null), 2400));
   }
 
+  /* ---------- backend: practice settings, tiers, payment methods, discounts (all from the sheets) ---------- */
+  useEffect(() => {
+    if (!idToken) { setAppConfig(null); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await authFetch("/config");
+        if (cancelled) return;
+        setTierConfig(data.membership);
+        setDiscountPresets(data.discounts);
+        setAppConfig(data);
+        setConfigError("");
+      } catch (err) {
+        if (!cancelled) setConfigError(err.message);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [idToken, configNonce]);
+
   /* ---------- backend: fetch the real catalog once signed in ---------- */
   useEffect(() => {
     if (!idToken) return;
@@ -968,7 +1007,7 @@ export default function GajerPeptideApp() {
 
   /* ---------- backend: load the active patient's membership tier ---------- */
   useEffect(() => {
-    if (!activePatientId || !idToken) { setPatientTier(0); setPausedSince(""); setTier1Ack(false); setTierStatus("idle"); return; }
+    if (!activePatientId || !idToken || !appConfig) { setPatientTier(0); setPausedSince(""); setTier1Ack(false); setTierStatus("idle"); return; }
     let cancelled = false;
     setTierStatus("loading");
     (async () => {
@@ -978,7 +1017,7 @@ export default function GajerPeptideApp() {
         setPatientTier(clampTier(data.tier));
         setPausedSince(data.pausedSince || "");
         setPausedDays(Number(data.pausedDays) || 0);
-        setPauseLimit(Number(data.pauseLimitDays) || 60);
+        setPauseLimit(Number(data.pauseLimitDays));
         setTier1Ack(false);
         setTierStatus("ok");
       } catch {
@@ -989,7 +1028,7 @@ export default function GajerPeptideApp() {
       }
     })();
     return () => { cancelled = true; };
-  }, [activePatientId, idToken, tierReload]);
+  }, [activePatientId, idToken, tierReload, appConfig]);
 
   async function changeTier(next) {
     if (!activePatientId || tierSaving) return;
@@ -1000,7 +1039,7 @@ export default function GajerPeptideApp() {
     setTierSaving(true);
     try {
       await authFetch("/tiers", { method: "POST", body: JSON.stringify({ patientId: activePatientId, tier: next }) });
-      showToast(`${activePatientId} is now ${next === 0 ? "not on a membership" : TIER_LABELS[next]}`);
+      showToast(`${activePatientId} is now ${next === 0 ? "not on a membership" : tierLabel(next)}`);
     } catch (err) {
       setPatientTier(previous);
       showToast(`Couldn't change the tier: ${err.message}`);
@@ -1096,7 +1135,7 @@ export default function GajerPeptideApp() {
     if (idToken) loadOrders();
   }, [idToken]);
   useEffect(() => {
-    if (activeTab === "orders" && idToken) loadOrders();
+    if (["orders", "frontdesk", "ordering", "home"].includes(activeTab) && idToken) loadOrders();
   }, [activeTab, idToken]);
 
   async function updateOrderField(lineId, patch) {
@@ -1113,10 +1152,23 @@ export default function GajerPeptideApp() {
         supplyIntervalDays: result.supplyIntervalDays ?? o.supplyIntervalDays,
         shipmentsSent: result.shipmentsSent ?? o.shipmentsSent,
         nextShipDue: result.nextShipDue ?? o.nextShipDue,
+        supplyStatus: result.supplyStatus ?? o.supplyStatus,
+        supplierOrderNo: result.supplierOrderNo ?? o.supplierOrderNo,
+        orderedBy: result.orderedBy ?? o.orderedBy,
+        orderDate: result.orderDate ?? o.orderDate,
+        expectedArrival: result.expectedArrival ?? o.expectedArrival,
+        receivedDate: result.receivedDate ?? o.receivedDate,
+        tracking: result.tracking ?? o.tracking,
+        actualCost: result.actualCost ?? o.actualCost,
+        ordered: result.ordered ?? o.ordered,
+        paymentStatus: result.paymentStatus ?? o.paymentStatus,
+        paymentDate: result.paymentDate ?? o.paymentDate,
       } : o)));
+      return true;
     } catch (err) {
       showToast(`Update failed: ${err.message}`);
       loadOrders(); // re-sync with the server since the optimistic update may be wrong
+      return false;
     } finally {
       setOrdersSavingId(null);
     }
@@ -1199,6 +1251,8 @@ export default function GajerPeptideApp() {
     }
   }
 
+  useEffect(() => { setReplacing(null); setRevisionReason(""); }, [activePatientId]);
+
   // Patient Mode always defaults OFF on a new patient — never carries over.
   useEffect(() => {
     setPatientMode(false);
@@ -1214,6 +1268,14 @@ export default function GajerPeptideApp() {
     }
   }, [patientMode]);
 
+  function goToTab(key) { setActiveTab(key === "followups" ? "home" : key); }
+  function openPatientFromList(id) { loadExistingPatient(id); setActiveTab("history"); }
+  const frontDeskCount = useMemo(
+    () => (appConfig ? new Set(pendingPayments(allOrders, appConfig.settings.timezone, appConfig.settings.pending_payment_alert_days).map((g) => g.key)).size : 0),
+    [allOrders, appConfig]
+  );
+  const orderingCount = useMemo(() => bySupply(allOrders, "To order").length + bySupply(allOrders, "Late").length, [allOrders]);
+
   const saveRecord = useCallback(
     async (record) => {
       if (!activePatientId) return false;
@@ -1221,17 +1283,22 @@ export default function GajerPeptideApp() {
       if (tierStatus !== "ok" || tierSaving) { setPatientIdError("This patient's membership tier hasn't loaded yet — wait a moment, or use Retry, before saving."); return false; }
       const isPurchaseRecord = record.status !== "consulted";
       if (isPurchaseRecord && pausedSince) { setPatientIdError("This patient's membership is paused. Restart it before saving a purchase."); return false; }
-      if (isPurchaseRecord && patientTier === 1 && !tier1Ack) { setPatientIdError("Tier 1: the patient needs to acknowledge that peptide selections are final (no refunds or changes) before the order is saved. Tick the box under the patient bar."); return false; }
+      if (isPurchaseRecord && tierNeedsAck(patientTier) && !tier1Ack) { setPatientIdError(tierLabel(patientTier) + ": the patient needs to acknowledge that peptide selections are final (no refunds or changes) before the order is saved. Tick the box under the patient bar."); return false; }
+      const rep = replacing && replacing.patientId === activePatientId ? replacing : null;
+      if (rep && !isPurchaseRecord && !revisionReason.trim()) { setPatientIdError("Add a short reason for the change (e.g. \"patient asked for a lower dose\") so the history is clear."); return false; }
       if (savingRef.current) return false; // a save is already running — ignore the extra click
       savingRef.current = true;
       setIsSaving(true);
       let ok = false;
       try {
         // Tier 1 purchases carry the patient's acknowledgment on every line (it ends up in Orders notes).
-        if (isPurchaseRecord && patientTier === 1 && tier1Ack) record = { ...record, lines: record.lines.map((l) => ({ ...l, tier1Ack: true })) };
+        if (isPurchaseRecord && tierNeedsAck(patientTier) && tier1Ack) record = { ...record, lines: record.lines.map((l) => ({ ...l, tier1Ack: true })) };
         const saved = await authFetch("/quotes", {
           method: "POST",
-          body: JSON.stringify({ patientId: activePatientId, ...record }),
+          body: JSON.stringify({
+            patientId: activePatientId, ...record,
+            ...(rep ? { replacesQuoteId: rep.id, revisionReason: revisionReason.trim() || (isPurchaseRecord ? "Patient agreed — became a purchase" : "") } : {}),
+          }),
         });
         setPatientHistory((prev) => ({ ...prev, [activePatientId]: [saved, ...(prev[activePatientId] || [])] }));
         addPatientIdLocally(activePatientId);
@@ -1252,6 +1319,21 @@ export default function GajerPeptideApp() {
               lines: record.lines,
             }),
           });
+          // A revised quote replaces the old one: mark it, and drop its leftover unpaid order rows.
+          if (rep) {
+            try {
+              await authFetch("/quotes", { method: "PATCH", body: JSON.stringify({ quoteId: rep.id, supersededBy: saved.id }) });
+              setPatientHistory((prev) => ({ ...prev, [activePatientId]: (prev[activePatientId] || []).map((r) => (r.id === rep.id ? { ...r, supersededBy: saved.id } : r)) }));
+              const oldRows = allOrders.filter((o) => o.visitId === rep.id);
+              if (oldRows.length && !oldRows.some((o) => o.paymentStatus === "paid")) {
+                await authFetch("/orders", { method: "PATCH", body: JSON.stringify({ visitId: rep.id, remove: true }) });
+              }
+            } catch (e) {
+              showToast("Saved, but the earlier version could not be marked as replaced — check Patient History.");
+            }
+            setReplacing(null);
+            setRevisionReason("");
+          }
           loadOrders();
         } catch (ordersErr) {
           showToast(`Saved, but Orders sheet update failed: ${ordersErr.message}`);
@@ -1264,7 +1346,7 @@ export default function GajerPeptideApp() {
       }
       return ok;
     },
-    [activePatientId, idToken, tierStatus, tierSaving, pausedSince, patientTier, tier1Ack]
+    [activePatientId, idToken, tierStatus, tierSaving, pausedSince, patientTier, tier1Ack, replacing, revisionReason, allOrders]
   );
 
   /* ---------- derived selection ---------- */
@@ -1400,7 +1482,7 @@ export default function GajerPeptideApp() {
   function shippingOptions() {
     return {
       purchased: recordStatus === "purchased",
-      manual: patientTier < 2 && isMembershipSupply ? { interval: supplyIntervalDays, total: totalShipments } : null,
+      manual: !tierHasSlots(patientTier) && isMembershipSupply ? { interval: supplyIntervalDays, total: totalShipments } : null,
     };
   }
 
@@ -1465,6 +1547,8 @@ export default function GajerPeptideApp() {
     }));
     setPlanCart(lines);
     setRecordStatus("purchased");
+    setReplacing({ id: record.id, patientId: record.patientId || activePatientId, timestamp: record.timestamp, status: record.status });
+    setRevisionReason("");
     setActiveTab("plan");
   }
 
@@ -1734,7 +1818,7 @@ export default function GajerPeptideApp() {
             <button
               onClick={() => {
                 setPatientMode((v) => !v);
-                if (!patientMode && (activeTab === "import" || activeTab === "history")) setActiveTab("search");
+                if (!patientMode && (["import", "history", "home", "frontdesk", "ordering", "orders"].includes(activeTab))) setActiveTab("search");
               }}
               title="" // intentionally no tooltip/label — discreet by design
               style={{ position: "relative", background: "none", border: "none", padding: 0, cursor: "pointer", lineHeight: 0 }}
@@ -1815,6 +1899,12 @@ export default function GajerPeptideApp() {
           );
         })()}
 
+        {configError && (
+          <div className="print-hide flex items-center justify-between gap-2 mb-4 px-3 py-2 rounded-lg text-sm" style={{ background: C.claySoft, color: C.clay }}>
+            <span className="flex items-center gap-2"><AlertCircle size={15} /> Couldn't load the practice settings from the spreadsheet ({configError}). Saving is paused until they load.</span>
+            <button onClick={() => { setConfigError(""); setConfigNonce((n) => n + 1); }} className="text-xs px-2 py-1 rounded-md font-medium" style={{ background: C.clay, color: "white" }}>Retry</button>
+          </div>
+        )}
         {catalogError && (
           <div className="print-hide flex items-center gap-2 mb-4 px-3 py-2 rounded-lg text-sm" style={{ background: C.claySoft, color: C.clay }}>
             <AlertCircle size={15} /> Couldn't load your live catalog ({catalogError}) — showing sample data instead.
@@ -1904,7 +1994,7 @@ export default function GajerPeptideApp() {
               </>
             )}
           </div>
-          {activePatientId && tierStatus === "ok" && patientTier === 1 && <Tier1Notice ack={tier1Ack} onChange={setTier1Ack} />}
+          {activePatientId && tierStatus === "ok" && tierNeedsAck(patientTier) && <Tier1Notice ack={tier1Ack} onChange={setTier1Ack} tier={patientTier} />}
           {activePatientId && !patientMode && (
             <ContactFields email={contactEmail} followUp={contactFollowUp} onEmail={setContactEmail} onFollowUp={setContactFollowUp}
               dirty={contactEmail.trim() !== contactSaved.email || contactFollowUp !== contactSaved.followUp} saving={contactSaving} error={contactError} onSave={saveContacts} />
@@ -1996,15 +2086,18 @@ export default function GajerPeptideApp() {
         {/* TABS */}
         <div className="print-hide flex gap-1 mb-5 p-1 rounded-xl flex-wrap" style={{ background: "#EAE3D5", boxShadow: "none" }}>
           {[
+            ["home", "Home"],
             ["search", "Search & Quote"],
             ["plan", "Treatment Plan"],
             ["customblend", "Custom Blend"],
             ["history", "Patient History"],
-            ["orders", "Orders"],
+            ["frontdesk", "Front Desk"],
+            ["ordering", "Ordering"],
+            ["orders", "All Orders"],
             ["import", "Import Data"],
             ["export", "Export"],
           ]
-            .filter(([key]) => !(patientMode && (key === "history" || key === "import" || key === "orders")))
+            .filter(([key]) => !(patientMode && ["history", "import", "orders", "home", "frontdesk", "ordering"].includes(key)))
             .map(([key, label]) => (
             <button
               key={key}
@@ -2017,6 +2110,12 @@ export default function GajerPeptideApp() {
               }}
             >
               {label}
+              {key === "frontdesk" && frontDeskCount > 0 && (
+                <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-xs" style={{ background: activeTab === key ? "rgba(255,255,255,0.25)" : C.claySoft, color: activeTab === key ? "white" : C.clay }}>{frontDeskCount}</span>
+              )}
+              {key === "ordering" && orderingCount > 0 && (
+                <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-xs" style={{ background: activeTab === key ? "rgba(255,255,255,0.25)" : C.amberSoft, color: activeTab === key ? "white" : C.amber }}>{orderingCount}</span>
+              )}
               {key === "plan" && planCart.length > 0 && (
                 <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-xs" style={{ background: activeTab === key ? "rgba(255,255,255,0.25)" : C.amberSoft, color: activeTab === key ? "white" : C.amber }}>
                   {planCart.length}
@@ -2030,6 +2129,17 @@ export default function GajerPeptideApp() {
             </button>
           ))}
         </div>
+
+        {/* ===================== HOME / FRONT DESK / ORDERING ===================== */}
+        {activeTab === "home" && !patientMode && (
+          <HomeDashboard orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} />
+        )}
+        {activeTab === "frontdesk" && !patientMode && (
+          <FrontDesk orders={allOrders} loading={ordersLoading} error={ordersError} onReload={loadOrders} config={appConfig} onUpdate={updateOrderField} onOpenPatient={openPatientFromList} />
+        )}
+        {activeTab === "ordering" && !patientMode && (
+          <Ordering orders={allOrders} loading={ordersLoading} error={ordersError} onReload={loadOrders} config={appConfig} onUpdate={updateOrderField} onOpenPatient={openPatientFromList} />
+        )}
 
         {/* ===================== SEARCH TAB ===================== */}
         {activeTab === "search" && (
@@ -2370,7 +2480,7 @@ export default function GajerPeptideApp() {
                       <DiscountControl className="mb-3" discount={singleDiscount} onChange={setSingleDiscount} baseAmount={priceAfterTier} />
 
                       {!patientMode && <StatusToggle value={recordStatus} onChange={setRecordStatus} />}
-                          {recordStatus === "purchased" && (patientTier >= 2 ? (
+                          {recordStatus === "purchased" && (tierHasSlots(patientTier) ? (
                             <TierShipNote tier={patientTier} />
                           ) : (
                             <MembershipToggle
@@ -2464,7 +2574,7 @@ export default function GajerPeptideApp() {
                     <div className="text-right w-28">
                       <div className="text-sm font-semibold" style={{ fontFamily: FONT_MONO, color: patientMode ? C.amber : C.ink }}>{money(planTier[idx] ? planTier[idx].final : l.patientCost)}</div>
                       {patientTier > 0 && planTier[idx] && planTier[idx].covered && <div className="text-xs font-medium" style={{ color: C.success }}>covered · was {money(l.patientCost)}</div>}
-                      {patientTier > 0 && planTier[idx] && !planTier[idx].covered && planTier[idx].off > 0 && <div className="text-xs" style={{ color: C.amber }}>{TIER_PERCENT_OFF}% off · was {money(l.patientCost)}</div>}
+                      {patientTier > 0 && planTier[idx] && !planTier[idx].covered && planTier[idx].off > 0 && <div className="text-xs" style={{ color: C.amber }}>{tierPercentFor(patientTier)}% off · was {money(l.patientCost)}</div>}
                       {!patientMode && <div className="text-xs" style={{ color: C.inkSoft }}>office {money(l.officeCost)}</div>}
                     </div>
                     <button onClick={() => removePlanLine(l.lineId)} className="p-1.5 rounded-md" style={{ color: C.clay }}>
@@ -2480,14 +2590,28 @@ export default function GajerPeptideApp() {
                     <div className="text-sm font-medium" style={{ color: C.tealDark }}>Treatment plan total</div>
                     <div className="text-right">
                       <div className="text-lg font-semibold" style={{ fontFamily: FONT_MONO, color: C.amber }}>{money(planDiscountResult.final)}</div>
-                      {patientTier > 0 && planTotals.patient - planTierTotal > 0.004 && <div className="text-xs" style={{ color: C.success }}>{TIER_LABELS[patientTier]} membership saves {money(planTotals.patient - planTierTotal)}</div>}
+                      {patientTier > 0 && planTotals.patient - planTierTotal > 0.004 && <div className="text-xs" style={{ color: C.success }}>{tierLabel(patientTier)} membership saves {money(planTotals.patient - planTierTotal)}</div>}
                       {planDiscountResult.off > 0 && <div className="text-xs" style={{ color: C.amber }}>{money(planTierTotal)} − {money(planDiscountResult.off)} discount</div>}
                       {!patientMode && <div className="text-xs" style={{ color: C.tealDark }}>office cost {money(planTotals.office)}</div>}
                     </div>
                   </div>
                   <DiscountControl className="mt-3" discount={planDiscount} onChange={setPlanDiscount} baseAmount={planTierTotal} />
                   {!patientMode && <StatusToggle value={recordStatus} onChange={setRecordStatus} />}
-                          {recordStatus === "purchased" && (patientTier >= 2 ? (
+                  {replacing && replacing.patientId === activePatientId && (
+                    <div className="mt-3 p-3 rounded-lg text-xs" style={{ background: C.amberSoft, border: `1px solid ${C.amber}`, color: C.ink }}>
+                      <div className="font-medium mb-1">Revising the quote from {new Date(replacing.timestamp).toLocaleDateString()}</div>
+                      <div style={{ color: C.inkSoft }} className="mb-2">Saving makes a new version and marks the old one as replaced. Nothing is overwritten.</div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <input
+                          value={revisionReason} onChange={(e) => setRevisionReason(e.target.value)} maxLength={200}
+                          placeholder={recordStatus === "purchased" ? "Reason (optional — patient agreed)" : "Why is it changing? (required)"}
+                          className="flex-1 min-w-[200px] px-2 py-1.5 rounded-md text-sm outline-none" style={{ border: `1px solid ${C.line}`, background: C.card }}
+                        />
+                        <button onClick={() => { setReplacing(null); setRevisionReason(""); }} className="px-2 py-1.5 rounded-md" style={{ border: `1px solid ${C.line}`, color: C.inkSoft }}>Save as a separate quote instead</button>
+                      </div>
+                    </div>
+                  )}
+                          {recordStatus === "purchased" && (tierHasSlots(patientTier) ? (
                             <TierShipNote tier={patientTier} />
                           ) : (
                             <MembershipToggle
@@ -2499,7 +2623,7 @@ export default function GajerPeptideApp() {
 
                   <div className="flex gap-2 mt-3">
                     <button onClick={savePlanQuote} disabled={!activePatientId || isSaving} className="flex items-center gap-1.5 px-3 py-2 rounded-md text-sm font-medium disabled:opacity-40" style={{ background: C.success, color: "white" }}>
-                      <Save size={14} /> {isSaving ? "Saving…" : "Save treatment plan to patient"}
+                      <Save size={14} /> {isSaving ? "Saving…" : recordStatus === "purchased" ? "Patient agreed — send to front desk" : "Save quote to patient"}
                     </button>
                     <button onClick={() => setPlanCart([])} className="flex items-center gap-1.5 px-3 py-2 rounded-md text-sm font-medium" style={{ border: `1px solid ${C.line}`, color: C.inkSoft }}>
                       <Trash2 size={14} /> Clear plan
@@ -2733,7 +2857,7 @@ export default function GajerPeptideApp() {
                     <DiscountControl className="mb-3" discount={blendDiscount} onChange={setBlendDiscount} baseAmount={blendAfterTier} />
 
                     {!patientMode && <StatusToggle value={recordStatus} onChange={setRecordStatus} />}
-                          {recordStatus === "purchased" && (patientTier >= 2 ? (
+                          {recordStatus === "purchased" && (tierHasSlots(patientTier) ? (
                             <TierShipNote tier={patientTier} />
                           ) : (
                             <MembershipToggle
@@ -2781,8 +2905,11 @@ export default function GajerPeptideApp() {
               <div style={{ position: "relative", paddingLeft: 26 }}>
                 <div style={{ position: "absolute", left: 9, top: 6, bottom: 6, width: 2, background: C.line }} />
                 <div className="flex flex-col gap-3">
-                  {historyList.map((r, i) => (
-                    <div key={r.id} style={{ position: "relative" }}>
+                  {historyList.map((r, i) => {
+                    const successor = r.supersededBy ? historyList.find((x) => x.id === r.supersededBy) : null;
+                    const replaced = !!successor;
+                    return (
+                    <div key={r.id} style={{ position: "relative", opacity: replaced ? 0.6 : 1 }}>
                       <div
                         style={{
                           position: "absolute", left: -26, top: 14, width: 10, height: 10, borderRadius: "50%",
@@ -2797,10 +2924,12 @@ export default function GajerPeptideApp() {
                               {new Date(r.timestamp).toLocaleString()} · {r.doctor}
                             </span>
                             <span className="ml-2"><StatusTag status={r.status} /></span>
+                            {r.revision > 1 && <span className="ml-2 text-xs px-1.5 py-0.5 rounded-full" style={{ background: C.tealSoft, color: C.tealDark }}>Version {r.revision}</span>}
+                            {replaced && <span className="ml-2 text-xs px-1.5 py-0.5 rounded-full" style={{ background: C.line, color: C.inkSoft }}>{successor.status === "consulted" ? "Replaced by a newer version" : "Became a purchase"}</span>}
                           </div>
                           <div className="flex items-center gap-2">
                             <div className="text-sm font-semibold" style={{ fontFamily: FONT_MONO }}>{money(r.totalPatient)}</div>
-                            {r.status === "consulted" && (
+                            {r.status === "consulted" && !replaced && (
                               <button
                                 onClick={() => loadRecordIntoPlan(r)}
                                 className="text-xs px-2 py-1 rounded-md font-medium"
@@ -2836,16 +2965,18 @@ export default function GajerPeptideApp() {
                         <div className="text-xs" style={{ color: C.inkSoft }}>
                           {r.lines.map((l) => l.name).join(" + ")} · office {money(r.totalOffice)}
                         </div>
+                        {r.revisionReason && <div className="text-xs mt-1" style={{ color: C.inkSoft }}>Reason for this version: {r.revisionReason}</div>}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
 
             {historyList.length > 0 && (
               <div className="flex items-center gap-1.5 mt-3 text-xs" style={{ color: C.inkSoft }}>
-                <HistoryIcon size={12} /> Records are permanent — nothing here can be edited or deleted; a change creates a new entry.
+                <HistoryIcon size={12} /> A change never overwrites a saved quote — it creates a new version and the earlier one stays here, greyed out.
               </div>
             )}
           </div>
@@ -3072,13 +3203,7 @@ export default function GajerPeptideApp() {
                                       style={{ border: `1px solid ${C.line}`, background: C.card }}
                                     >
                                       <option value="">— not set —</option>
-                                      <option value="Valor Terminal">Valor Terminal</option>
-                                      <option value="Valor - eInvoice">Valor - eInvoice</option>
-                                      <option value="Stripe">Stripe</option>
-                                      <option value="Acuity">Acuity</option>
-                                      <option value="Membership">Membership</option>
-                                      <option value="Cash">Cash</option>
-                                      <option value="Other">Other</option>
+                                      {paymentMethodOptions(appConfig, o.collectionMethod).map((m) => <option key={m} value={m}>{m}</option>)}
                                     </select>
                                   </div>
                                   <div><span style={{ color: C.inkSoft }}>Visit ID</span><div className="font-medium" style={{ color: C.inkSoft, fontFamily: FONT_MONO, fontSize: 10 }}>{o.visitId}</div></div>
@@ -3261,7 +3386,7 @@ export default function GajerPeptideApp() {
                       {fields.perMg && <div className="text-xs mb-1" style={{ color: C.inkSoft, fontFamily: FONT_MONO }}>{money(l.vendor.wholesalePrice / l.vendor.strengthMg)}/mg office</div>}
                       <div className="flex gap-4 mt-1">
                         {fields.office && <div className="text-sm" style={{ fontFamily: FONT_MONO }}>Office: {money(l.officeCost)}</div>}
-                        {fields.patient && <div className="text-sm font-semibold" style={{ fontFamily: FONT_MONO, color: C.amber }}>{l.covered ? `Covered by ${TIER_LABELS[clampTier(l.tier)]} membership` : `Patient: ${money(l.patientCost)}`}</div>}
+                        {fields.patient && <div className="text-sm font-semibold" style={{ fontFamily: FONT_MONO, color: C.amber }}>{l.covered ? `Covered by ${tierLabel(clampTier(l.tier))} membership` : `Patient: ${money(l.patientCost)}`}</div>}
                       </div>
                     </div>
                   ))}
@@ -3277,6 +3402,9 @@ export default function GajerPeptideApp() {
         )}
       </div>
 
+      {!patientMode && idToken && appConfig && (
+        <AssistantChat orders={allOrders} config={appConfig} patientIds={patientIndex} onGo={goToTab} onOpenPatient={openPatientFromList} />
+      )}
       {toast && (
         <div
           className="tgp-toast print-hide flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium"
