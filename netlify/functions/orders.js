@@ -1,5 +1,5 @@
 const crypto = require("crypto");
-const { readRange, appendRows, updateRange } = require("./_lib/sheets");
+const { readRange, appendRows, updateRange, ensureColumns } = require("./_lib/sheets");
 const { verifyRequest } = require("./_lib/auth");
 const { rowsToObjects, json, errorResponse, corsHeaders } = require("./_lib/rows");
 
@@ -38,6 +38,7 @@ const LAST_COL = colLetter(COLUMNS.length - 1);
 let headersChecked = false;
 async function ensureOrderHeaders(sheetId) {
   if (headersChecked) return;
+  await ensureColumns(sheetId, ORDERS_RANGE, COLUMNS.length);
   const rows = await readRange(sheetId, `${ORDERS_RANGE}!1:1`);
   const have = (rows[0] || []).map((h) => (h || "").toString().trim());
   for (let i = 0; i < COLUMNS.length; i++) {
@@ -80,7 +81,8 @@ function computeShipmentStatus(f, todayStr) {
 function computeSupplyStatus(f, todayStr) {
   if (f.type !== "purchase" || f.paymentStatus !== "paid") return "";
   if (f.ordered !== "Y") return "To order";
-  if (f.receivedDate) return "Received";
+  // Older lines finished before receiving was tracked (instructions already sent) are done, not "in transit".
+  if (f.receivedDate || f.instructionsSent === "Y") return "Received";
   const due = f.expectedArrival ? new Date(f.expectedArrival) : null;
   const today = new Date(todayStr || new Date().toLocaleDateString("en-US", { timeZone: tz() }));
   if (due && !isNaN(due) && Math.round((today - due) / 86400000) > numSetting("supplier_late_after_days")) return "Late";

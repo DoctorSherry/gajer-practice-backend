@@ -1,5 +1,5 @@
 const crypto = require("crypto");
-const { readRange, appendRow, updateRange } = require("./_lib/sheets");
+const { readRange, appendRow, updateRange, ensureColumns } = require("./_lib/sheets");
 const { verifyRequest } = require("./_lib/auth");
 const { rowsToObjects, json, errorResponse, corsHeaders } = require("./_lib/rows");
 const { loadSettings, tz } = require("./_lib/settings");
@@ -17,6 +17,7 @@ const EXTRA_COLS = ["Replaces QuoteID", "Revision Reason", "Superseded By"];
 async function ensureExtraColumns(sheetId, tab) {
   const rows = await readRange(sheetId, `${tab}!1:1`);
   const headers = (rows[0] || []).map((h) => (h || "").toString().trim());
+  await ensureColumns(sheetId, tab, headers.length + EXTRA_COLS.filter((n) => !headers.includes(n)).length);
   for (const name of EXTRA_COLS) {
     if (!headers.includes(name)) {
       await updateRange(sheetId, `${tab}!${colLetter(headers.length)}1`, [name]);
