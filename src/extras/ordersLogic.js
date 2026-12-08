@@ -157,3 +157,144 @@ export function patientSummary(orders, patientId) {
   const rows = orders.filter((o) => o.patient.toLowerCase() === String(patientId).toLowerCase());
   return rows;
 }
+
+/* ---------- Insights helpers (everything below is computed from the Orders rows) ---------- */
+
+const sumPrice = (rows) => rows.reduce((n, o) => n + (Number(o.patientPrice) || 0), 0);
+const paidPurchases = (orders) => orders.filter((o) => isPurchase(o) && isPaid(o));
+export const monthLabel = (d) => d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+
+/** Paid revenue per calendar month, oldest first, only months that have data between the first and last paid month. */
+export function monthlyRevenue(orders) {
+  const rows = paidPurchases(orders).map((o) => ({ d: parseDate(o.paymentDate), p: Number(o.patientPrice) || 0 })).filter((r) => r.d);
+  if (!rows.length) return [];
+  const min = new Date(Math.min(...rows.map((r) => r.d)));
+  const max = new Date(Math.max(...rows.map((r) => r.d)));
+  const out = [];
+  for (let d = new Date(min.getFullYear(), min.getMonth(), 1); d <= max; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+    out.push({ start: new Date(d), total: 0, visits: new Set() });
+  }
+  paidPurchases(orders).forEach((o) => {
+    const d = parseDate(o.paymentDate);
+    if (!d) return;
+    const b = out.find((x) => x.start.getFullYear() === d.getFullYear() && x.start.getMonth() === d.getMonth());
+    if (b) { b.total += Number(o.patientPrice) || 0; b.visits.add(o.visitId); }
+  });
+  return out.map((b) => ({ ...b, visits: b.visits.size }));
+}
+
+/** Paid revenue grouped by how the patient paid (labels come straight from the sheet). */
+export function revenueByMethod(orders) {
+  const map = new Map();
+  paidPurchases(orders).forEach((o) => {
+    const k = o.collectionMethod || "Not recorded";
+    if (!map.has(k)) map.set(k, { method: k, revenue: 0, lines: 0 });
+    const r = map.get(k); r.revenue += Number(o.patientPrice) || 0; r.lines += 1;
+  });
+  return [...map.values()].sort((a, b) => b.revenue - a.revenue);
+}
+
+export function salesSummary(orders, tz) {
+  const today = todayIn(tz);
+  const paid = paidPurchases(orders);
+  const inYear = paid.filter((o) => { const d = parseDate(o.paymentDate); return d && d.getFullYear() === today.getFullYear(); });
+  const paidVisits = new Set(paid.map((o) => o.visitId)).size;
+  const todayRows = paidToday(orders, tz);
+  return {
+    yearRevenue: sumPrice(inYear),
+    allTimeRevenue: sumPrice(paid),
+    paidVisits,
+    avgVisit: paidVisits ? sumPrice(paid) / paidVisits : null,
+    todayRevenue: sumPrice(todayRows),
+    todayLines: todayRows.length,
+  };
+}
+
+/** One row per doctor: quotes, purchases, conversion, revenue. */
+export function doctorStats(orders) {
+  const map = new Map();
+  const get = (name) => {
+    const k = name || "Unknown";
+    if (!map.has(k)) map.set(k, { doctor: k, quoted: new Set(), bought: new Set(), paidVisits: new Set(), revenue: 0, waiting: 0 });
+    return map.get(k);
+  };
+  orders.forEach((o) => {
+    const d = get(o.doctor);
+    if (isPurchase(o)) {
+      d.bought.add(o.visitId);
+      if (isPaid(o)) { d.paidVisits.add(o.visitId); d.revenue += Number(o.patientPrice) || 0; }
+      else d.waiting += Number(o.patientPrice) || 0;
+    } else d.quoted.add(o.visitId);
+  });
+  return [...map.values()].map((d) => {
+    const q = d.quoted.size, b = d.bought.size;
+    return { doctor: d.doctor, openQuotes: q, purchases: b, paidVisits: d.paidVisits.size, conversion: q + b ? b / (q + b) : null, revenue: d.revenue, waiting: d.waiting, avgVisit: d.paidVisits.size ? d.revenue / d.paidVisits.size : null };
+  }).sort((a, b) => b.revenue - a.revenue);
+}
+
+/** Supplier side: lead times, spend vs what patients paid (only lines where an actual cost was entered). */
+export function supplyStats(orders, tz) {
+  const today = todayIn(tz);
+  const purchases = orders.filter((o) => isPurchase(o) && isPaid(o));
+  const received = purchases.filter((o) => o.receivedDate && o.orderDate);
+  const leads = received.map((o) => daysBetween(parseDate(o.orderDate), parseDate(o.receivedDate))).filter((n) => n >= 0);
+  const costed = purchases.filter((o) => o.actualCost !== "" && o.actualCost !== undefined && o.actualCost !== null);
+  const cost = costed.reduce((n, o) => n + (Number(o.actualCost) || 0), 0);
+  const revenue = sumPrice(costed);
+  const transit = bySupply(orders, "In transit").concat(bySupply(orders, "Late")).map((o) => ({ ...o, daysOut: o.orderDate ? daysBetween(parseDate(o.orderDate), today) : null }));
+  const oldest = transit.filter((o) => o.daysOut !== null).sort((a, b) => b.daysOut - a.daysOut)[0] || null;
+  const onTime = received.filter((o) => o.expectedArrival && parseDate(o.receivedDate) && parseDate(o.expectedArrival));
+  return {
+    toOrder: bySupply(orders, "To order").length,
+    inTransit: bySupply(orders, "In transit").length,
+    late: bySupply(orders, "Late").length,
+    received: bySupply(orders, "Received").length,
+    avgLeadDays: leads.length ? leads.reduce((a, b) => a + b, 0) / leads.length : null,
+    leadSamples: leads.length,
+    spend: cost, costedRevenue: revenue, costedLines: costed.length,
+    margin: revenue ? (revenue - cost) / revenue : null,
+    oldestOut: oldest,
+    onTimeRate: onTime.length ? onTime.filter((o) => parseDate(o.receivedDate) <= parseDate(o.expectedArrival)).length / onTime.length : null,
+    onTimeSamples: onTime.length,
+    withoutCost: purchases.filter((o) => o.ordered === "Y" && (o.actualCost === "" || o.actualCost === undefined)).length,
+  };
+}
+
+/** Patients: repeat buyers, biggest patients, memberships and their shipments. */
+export function patientStats(orders, tz, dueSoonDays) {
+  const today = todayIn(tz);
+  const byPatient = new Map();
+  orders.forEach((o) => {
+    const k = o.patient;
+    if (!byPatient.has(k)) byPatient.set(k, { patient: k, visits: new Set(), revenue: 0, last: null });
+    const p = byPatient.get(k);
+    if (isPurchase(o)) {
+      p.visits.add(o.visitId);
+      if (isPaid(o)) p.revenue += Number(o.patientPrice) || 0;
+      const d = parseDate(o.date);
+      if (d && (!p.last || d > p.last)) p.last = d;
+    }
+  });
+  const buyers = [...byPatient.values()].filter((p) => p.visits.size > 0);
+  const memberLines = orders.filter((o) => isPurchase(o) && o.isMembership === "Y" && o.shipmentStatus !== "Membership Complete");
+  const dueSoon = memberLines.filter((o) => { const d = parseDate(o.nextShipDue); return d && daysBetween(today, d) <= dueSoonDays; });
+  return {
+    patientsWithOrders: byPatient.size,
+    buyers: buyers.length,
+    repeatBuyers: buyers.filter((p) => p.visits.size > 1).length,
+    top: buyers.sort((a, b) => b.revenue - a.revenue).slice(0, 8).map((p) => ({ patient: p.patient, revenue: p.revenue, visits: p.visits.size })),
+    membershipLines: memberLines.length,
+    membershipPatients: new Set(memberLines.map((o) => o.patient)).size,
+    shipmentsDueSoon: dueSoon.length,
+    paused: memberLines.filter((o) => o.shipmentStatus === "Paused").length,
+    memberRevenue: sumPrice(orders.filter((o) => isPurchase(o) && isPaid(o) && o.isMembership === "Y")),
+  };
+}
+
+/** How long unpaid purchases have been waiting, in groups of days (cut-offs come from the alert setting). */
+export function waitingAges(orders, tz, alertDays) {
+  const groups = pendingPayments(orders, tz, alertDays);
+  const fresh = groups.filter((g) => g.daysWaiting < alertDays);
+  const over = groups.filter((g) => g.daysWaiting >= alertDays);
+  return { fresh: { n: fresh.length, total: fresh.reduce((n, g) => n + g.total, 0) }, over: { n: over.length, total: over.reduce((n, g) => n + g.total, 0) }, oldest: groups[0] || null };
+}

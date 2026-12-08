@@ -62,3 +62,12 @@ export function SearchBox({ value, onChange, placeholder }) {
     />
   );
 }
+
+/** A row of small overview numbers shown at the top of a screen. items: [{label, value, hint, tone}] */
+export function Strip({ items }) {
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      {items.map((i) => <Kpi key={i.label} label={i.label} value={i.value} hint={i.hint} tone={i.tone} />)}
+    </div>
+  );
+}
