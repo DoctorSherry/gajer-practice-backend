@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw, Hourglass, AlertTriangle, Clock, Wallet } from "lucide-react";
 import { C, FONT_MONO, money } from "../theme";
-import { Card, Pill, Empty, Btn, SearchBox, Strip } from "./ui";
+import { Card, Pill, Empty, Btn, SearchBox, Strip, PageHeader } from "./ui";
 import { pendingPayments, paidToday, todayString, waitingAges } from "./ordersLogic";
 
 /* Front desk: purchases the doctor has sent over that still need payment.
@@ -38,14 +38,15 @@ export default function FrontDesk({ orders, loading, error, onReload, config, on
 
   return (
     <div className="flex flex-col gap-4 tgp-tab-content">
+      <PageHeader eyebrow="Front Desk" title="Payments" help="Patients who agreed to buy and now need to pay. Choose how they paid, then tap Record payment." />
       <Strip items={[
-        { label: "Waiting for payment", value: money(totalDue), hint: `${groups.length} visit${groups.length === 1 ? "" : "s"}`, tone: groups.length ? "warn" : "ink" },
-        { label: `Waiting ${settings.pending_payment_alert_days || "?"}+ days`, value: ages.over.n, hint: ages.over.n ? money(ages.over.total) : "none overdue", tone: ages.over.n ? "bad" : "good" },
-        { label: "Longest wait", value: ages.oldest ? `${ages.oldest.daysWaiting} days` : "—", hint: ages.oldest ? ages.oldest.patient : undefined },
-        { label: "Collected today", value: money(doneTotal), hint: `${done.length} line${done.length === 1 ? "" : "s"}`, tone: "good" },
+        { icon: Hourglass, label: "Waiting for payment", value: money(totalDue), hint: `${groups.length} visit${groups.length === 1 ? "" : "s"}`, tone: groups.length ? "warn" : "ink" },
+        { icon: AlertTriangle, label: `Waiting ${settings.pending_payment_alert_days || "?"}+ days`, value: ages.over.n, hint: ages.over.n ? money(ages.over.total) : "none overdue", tone: ages.over.n ? "bad" : "good" },
+        { icon: Clock, label: "Longest wait", value: ages.oldest ? `${ages.oldest.daysWaiting} days` : "—", hint: ages.oldest ? ages.oldest.patient : undefined },
+        { icon: Wallet, label: "Collected today", value: money(doneTotal), hint: `${done.length} line${done.length === 1 ? "" : "s"}`, tone: "good" },
       ]} />
       <Card
-        eyebrow="Front desk"
+        eyebrow="To collect"
         title={groups.length ? `${groups.length} waiting for payment · ${money(totalDue)}` : "Nothing waiting for payment"}
         right={
           <div className="flex items-center gap-2">

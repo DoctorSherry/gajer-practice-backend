@@ -719,6 +719,8 @@ export default function GajerPeptideApp() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [toast, setToast] = useState(null);
   const toastTimers = React.useRef([]);
+  const tokenRef = React.useRef(null);
+  const refreshWaiters = React.useRef([]);
   const [patientIdError, setPatientIdError] = useState("");
   const [activeTab, setActiveTab] = useState("home");
   const [allOrders, setAllOrders] = useState([]);
@@ -786,6 +788,8 @@ export default function GajerPeptideApp() {
 
   const [importStatus, setImportStatus] = useState({ vendors: null, protocols: null });
 
+  tokenRef.current = idToken;
+
   /* ---------- Google Sign-In ---------- */
   // Restore a still-valid session from a previous visit so refreshing the
   // page doesn't force signing in again every time.
@@ -800,8 +804,9 @@ export default function GajerPeptideApp() {
           setIdToken(savedToken);
           setAuthProfile(JSON.parse(savedProfile));
         } else {
+          // Expired while the app was closed: drop the old token but remember they had signed in,
+          // so we can quietly renew it below instead of making them find the Sign in button.
           localStorage.removeItem("gajer_id_token");
-          localStorage.removeItem("gajer_auth_profile");
         }
       }
     } catch {
@@ -815,7 +820,11 @@ export default function GajerPeptideApp() {
       window.google.accounts.id.initialize({
         client_id: GOOGLE_CLIENT_ID,
         callback: handleCredentialResponse,
+        auto_select: true,
+        cancel_on_tap_outside: false,
       });
+      // Signed in before but the 1-hour Google token has run out: renew it quietly.
+      try { if (localStorage.getItem("gajer_auth_profile") && !localStorage.getItem("gajer_id_token")) window.google.accounts.id.prompt(); } catch {}
       const el = document.getElementById("google-signin-button");
       if (el) window.google.accounts.id.renderButton(el, { theme: "outline", size: "medium", text: "signin_with" });
     }
@@ -832,8 +841,11 @@ export default function GajerPeptideApp() {
 
   function handleCredentialResponse(response) {
     const token = response.credential;
+    tokenRef.current = token;
     setIdToken(token);
     setAuthError("");
+    const waiters = refreshWaiters.current; refreshWaiters.current = [];
+    waiters.forEach((w) => w(true));
     try {
       const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
       const profile = { email: payload.email, name: payload.name || payload.email };
@@ -846,6 +858,8 @@ export default function GajerPeptideApp() {
   }
 
   function signOut() {
+    tokenRef.current = null;
+    setCatalogError("");
     setIdToken(null);
     setAuthProfile(null);
     localStorage.removeItem("gajer_id_token");
@@ -853,22 +867,63 @@ export default function GajerPeptideApp() {
     try { window.google?.accounts?.id?.disableAutoSelect(); } catch {}
   }
 
-  async function authFetch(path, options = {}) {
-    if (!idToken) throw new Error("Please sign in with Google first.");
-    const res = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      headers: { "Content-Type": "application/json", ...(options.headers || {}), Authorization: `Bearer ${idToken}` },
+  // Google sign-in tokens only last one hour. Ask Google for a fresh one (silent when the doctor is still
+  // signed in to Google); resolves true when a new token arrived, false if it did not within 10 seconds.
+  function refreshToken() {
+    return new Promise((resolve) => {
+      if (!window.google?.accounts?.id) { resolve(false); return; }
+      refreshWaiters.current.push(resolve);
+      if (refreshWaiters.current.length > 1) return;
+      try { window.google.accounts.id.prompt(); } catch { /* ignore */ }
+      setTimeout(() => {
+        const waiters = refreshWaiters.current; refreshWaiters.current = [];
+        waiters.forEach((w) => w(false));
+      }, 10000);
     });
-    const data = await res.json().catch(() => ({}));
+  }
+
+  function tokenExpiresInMs(token) {
+    try {
+      const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+      return payload.exp * 1000 - Date.now();
+    } catch { return 0; }
+  }
+
+  function sessionTimedOut() {
+    signOut();
+    setAuthError("Your sign-in timed out for security. Please sign in again.");
+    throw new Error("Your sign-in timed out — please sign in again.");
+  }
+
+  async function authFetch(path, options = {}) {
+    if (!tokenRef.current) throw new Error("Please sign in with Google first.");
+    // Renew a token that is about to run out before using it.
+    let triedRefresh = false;
+    if (tokenExpiresInMs(tokenRef.current) < 120000) { triedRefresh = true; await refreshToken(); }
+    const send = () => fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers: { "Content-Type": "application/json", ...(options.headers || {}), Authorization: `Bearer ${tokenRef.current}` },
+    });
+    let res = await send();
     if (res.status === 401) {
-      // Session expired (Google ID tokens are short-lived) — clear it so the
-      // UI cleanly falls back to "please sign in" instead of looping errors.
-      signOut();
-      throw new Error("Your session expired — please sign in again.");
+      // Rejected as expired: get a new token and try once more before giving up.
+      if (!triedRefresh && await refreshToken()) res = await send();
+      else if (triedRefresh && tokenExpiresInMs(tokenRef.current) > 120000) res = await send();
+      if (res.status === 401) sessionTimedOut();
     }
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
     return data;
   }
+
+  // Keep the sign-in fresh while the app sits open all day.
+  useEffect(() => {
+    if (!idToken) return undefined;
+    const check = () => { if (tokenRef.current && tokenExpiresInMs(tokenRef.current) < 300000) refreshToken(); };
+    const timer = setInterval(check, 60000);
+    document.addEventListener("visibilitychange", check);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", check); };
+  }, [idToken]);
 
   function showToast(message) {
     toastTimers.current.forEach(clearTimeout);
@@ -1827,8 +1882,8 @@ export default function GajerPeptideApp() {
         alt=""
         className="print-hide"
         style={{
-          position: "fixed", top: "50%", left: "50%", transform: "translate(-50%,-50%)",
-          width: "min(75vw, 900px)", opacity: 0.06, pointerEvents: "none", zIndex: 0, filter: "grayscale(1)",
+          position: "fixed", right: "-4vw", bottom: "-3vh",
+          width: "min(48vw, 560px)", opacity: 0.035, pointerEvents: "none", zIndex: 0, filter: "grayscale(1)",
         }}
       />
 
@@ -2129,11 +2184,12 @@ export default function GajerPeptideApp() {
           ]
             .filter(([key]) => !(patientMode && ["history", "import", "orders", "home", "insights", "frontdesk", "ordering"].includes(key)))
             .map(([key, label]) => (
+            <React.Fragment key={key}>
             <button
-              key={key}
               onClick={() => setActiveTab(key)}
               className="px-3.5 py-1.5 text-sm font-medium rounded-lg"
               style={{
+                opacity: activeTab !== key && (key === "import" || key === "export") ? 0.8 : 1,
                 color: activeTab === key ? "white" : C.inkSoft,
                 background: activeTab === key ? C.teal : "transparent",
                 boxShadow: activeTab === key ? "0 2px 6px rgba(58,53,46,0.35)" : "none",
@@ -2157,6 +2213,7 @@ export default function GajerPeptideApp() {
                 </span>
               )}
             </button>
+            </React.Fragment>
           ))}
         </div>
 

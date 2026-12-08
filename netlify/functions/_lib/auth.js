@@ -1,6 +1,8 @@
 const { OAuth2Client } = require("google-auth-library");
 
-class AuthError extends Error {}
+class AuthError extends Error {
+  constructor(message) { super(message); this.name = "AuthError"; }
+}
 
 let client = null;
 function getClient() {
@@ -28,10 +30,16 @@ async function verifyRequest(event) {
   }
   const idToken = header.slice(7);
 
-  const ticket = await getClient().verifyIdToken({
-    idToken,
-    audience: process.env.GOOGLE_OAUTH_CLIENT_ID,
-  });
+  let ticket;
+  try {
+    ticket = await getClient().verifyIdToken({
+      idToken,
+      audience: process.env.GOOGLE_OAUTH_CLIENT_ID,
+    });
+  } catch (e) {
+    // An expired or invalid Google sign-in is a 401 (the app then renews it), never a server error.
+    throw new AuthError(/too late|expired/i.test(e.message) ? "Your sign-in expired" : "Your sign-in could not be verified");
+  }
   const payload = ticket.getPayload();
   const email = payload.email;
   const domain = payload.hd || (email || "").split("@")[1];
