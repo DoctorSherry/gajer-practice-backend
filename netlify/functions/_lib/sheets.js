@@ -83,4 +83,19 @@ async function updateRange(spreadsheetId, range, values) {
   });
 }
 
-module.exports = { readRange, appendRow, appendRows, updateRange };
+/** Make sure a tab is at least `count` columns wide (new columns are added on the right).
+ * A Google Sheet only has as many columns as it was created with, and writing past that fails. */
+async function ensureColumns(spreadsheetId, tab, count) {
+  const sheets = await getClient();
+  const meta = await sheets.spreadsheets.get({ spreadsheetId, fields: "sheets.properties(sheetId,title,gridProperties(columnCount))" });
+  const hit = (meta.data.sheets || []).find((s) => s.properties.title === tab);
+  if (!hit) return;
+  const have = hit.properties.gridProperties.columnCount;
+  if (have >= count) return;
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId,
+    requestBody: { requests: [{ appendDimension: { sheetId: hit.properties.sheetId, dimension: "COLUMNS", length: count - have } }] },
+  });
+}
+
+module.exports = { readRange, appendRow, appendRows, updateRange, ensureColumns };

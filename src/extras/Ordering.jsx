@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { C, FONT_MONO, money } from "../theme";
-import { Card, Pill, Empty, Btn, SearchBox } from "./ui";
-import { bySupply, shoppingList, awaitingInstructions, parseDate, todayIn, daysBetween } from "./ordersLogic";
+import { Card, Pill, Empty, Btn, SearchBox, Strip } from "./ui";
+import { bySupply, shoppingList, awaitingInstructions, parseDate, todayIn, daysBetween, supplyStats } from "./ordersLogic";
 
 const VIEWS = [
   ["To order", "To order"],
@@ -38,6 +38,7 @@ export default function Ordering({ orders, loading, error, onReload, config, onU
   const list = useMemo(() => shoppingList(orders), [orders]);
   const needInstr = useMemo(() => awaitingInstructions(orders), [orders]);
   const today = todayIn(settings.timezone);
+  const stats = useMemo(() => supplyStats(orders, settings.timezone), [orders, settings.timezone]);
   const pickedIds = rows.filter((o) => picked[o.lineId]).map((o) => o.lineId);
 
   async function markBatchOrdered() {
@@ -52,6 +53,12 @@ export default function Ordering({ orders, loading, error, onReload, config, onU
 
   return (
     <div className="flex flex-col gap-4 tgp-tab-content">
+      <Strip items={[
+        { label: "To order", value: stats.toOrder, hint: `${list.reduce((n, r) => n + r.units, 0)} unit(s) to buy`, tone: stats.toOrder ? "warn" : "ink" },
+        { label: "On the way", value: stats.inTransit + stats.late, hint: stats.late ? `${stats.late} late` : "none late", tone: stats.late ? "bad" : "ink" },
+        { label: "Average supplier time", value: stats.avgLeadDays === null ? "—" : `${stats.avgLeadDays.toFixed(1)} days`, hint: stats.leadSamples ? `${stats.leadSamples} received` : "needs ordered + received dates" },
+        { label: "Waiting on instructions", value: needInstr.length, hint: "ordered, patient not told yet", tone: needInstr.length ? "warn" : "good" },
+      ]} />
       <Card
         eyebrow="Ordering"
         title="Supplier orders"

@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Papa from "papaparse";
+import Insights from "./extras/Insights";
 import HomeDashboard from "./extras/HomeDashboard";
 import FrontDesk from "./extras/FrontDesk";
 import Ordering from "./extras/Ordering";
 import AssistantChat from "./extras/AssistantChat";
+import { Strip } from "./extras/ui";
 import { pendingPayments, bySupply } from "./extras/ordersLogic";
 import { C, FONT_DISPLAY, FONT_ACCENT, FONT_BODY, FONT_MONO, money } from "./theme";
 import {
@@ -1136,7 +1138,7 @@ export default function GajerPeptideApp() {
     if (idToken) loadOrders();
   }, [idToken]);
   useEffect(() => {
-    if (["orders", "frontdesk", "ordering", "home"].includes(activeTab) && idToken) loadOrders();
+    if (["orders", "frontdesk", "ordering", "home", "insights"].includes(activeTab) && idToken) loadOrders();
   }, [activeTab, idToken]);
 
   async function updateOrderField(lineId, patch) {
@@ -1290,6 +1292,7 @@ export default function GajerPeptideApp() {
       if (savingRef.current) return false; // a save is already running — ignore the extra click
       savingRef.current = true;
       setIsSaving(true);
+      setPatientIdError(""); // a new attempt starts clean — don't leave an old validation message on screen
       let ok = false;
       try {
         // Tier 1 purchases carry the patient's acknowledgment on every line (it ends up in Orders notes).
@@ -1819,7 +1822,7 @@ export default function GajerPeptideApp() {
             <button
               onClick={() => {
                 setPatientMode((v) => !v);
-                if (!patientMode && (["import", "history", "home", "frontdesk", "ordering", "orders"].includes(activeTab))) setActiveTab("search");
+                if (!patientMode && (["import", "history", "home", "insights", "frontdesk", "ordering", "orders"].includes(activeTab))) setActiveTab("search");
               }}
               title="" // intentionally no tooltip/label — discreet by design
               style={{ position: "relative", background: "none", border: "none", padding: 0, cursor: "pointer", lineHeight: 0 }}
@@ -2007,7 +2010,7 @@ export default function GajerPeptideApp() {
             <div className="text-xs" style={{ color: patientIdError ? C.clay : C.inkSoft }}>
               {patientIdError || "Type an ID and click \u201cCreate new patient\u201d, leave it blank to auto-generate one, or \u201cFind existing\u201d to pull up a saved record."}
             </div>
-            {patientIndex.length > 0 && (
+            {!patientMode && patientIndex.length > 0 && (
               <button
                 onClick={() => setShowPatientListPanel((v) => !v)}
                 className="text-xs underline"
@@ -2016,7 +2019,7 @@ export default function GajerPeptideApp() {
                 {patientIndex.length} patient{patientIndex.length === 1 ? "" : "s"} on file — view all
               </button>
             )}
-            {showPatientListPanel && (
+            {!patientMode && showPatientListPanel && (
               <div
                 className="absolute right-0 top-6 w-72 rounded-lg overflow-hidden z-20"
                 style={{ background: C.card, border: `1px solid ${C.line}`, boxShadow: "0 6px 20px rgba(30,27,23,0.15)" }}
@@ -2077,9 +2080,11 @@ export default function GajerPeptideApp() {
                   Ready to purchase — load &amp; edit
                 </button>
               )}
-              <button onClick={() => setActiveTab("history")} className="text-xs px-3 py-1.5 rounded-md font-medium" style={{ background: C.card, border: `1px solid ${C.line}`, color: C.tealDark }}>
-                View full history
-              </button>
+              {!patientMode && (
+                <button onClick={() => setActiveTab("history")} className="text-xs px-3 py-1.5 rounded-md font-medium" style={{ background: C.card, border: `1px solid ${C.line}`, color: C.tealDark }}>
+                  View full history
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -2092,13 +2097,14 @@ export default function GajerPeptideApp() {
             ["plan", "Treatment Plan"],
             ["customblend", "Custom Blend"],
             ["history", "Patient History"],
+            ["insights", "Insights"],
             ["frontdesk", "Front Desk"],
             ["ordering", "Ordering"],
             ["orders", "All Orders"],
             ["import", "Import Data"],
             ["export", "Export"],
           ]
-            .filter(([key]) => !(patientMode && ["history", "import", "orders", "home", "frontdesk", "ordering"].includes(key)))
+            .filter(([key]) => !(patientMode && ["history", "import", "orders", "home", "insights", "frontdesk", "ordering"].includes(key)))
             .map(([key, label]) => (
             <button
               key={key}
@@ -2134,6 +2140,9 @@ export default function GajerPeptideApp() {
         {/* ===================== HOME / FRONT DESK / ORDERING ===================== */}
         {activeTab === "home" && !patientMode && (
           <HomeDashboard orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} />
+        )}
+        {activeTab === "insights" && !patientMode && (
+          <Insights orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} />
         )}
         {activeTab === "frontdesk" && !patientMode && (
           <FrontDesk orders={allOrders} loading={ordersLoading} error={ordersError} onReload={loadOrders} config={appConfig} onUpdate={updateOrderField} onOpenPatient={openPatientFromList} />
@@ -2986,6 +2995,22 @@ export default function GajerPeptideApp() {
         {/* ===================== ORDERS TAB (shared, editable, whole team) ===================== */}
         {activeTab === "orders" && (
           <div className="rounded-xl p-4 tgp-tab-content" style={{ background: C.card, border: `1px solid ${C.line}` }}>
+            <div className="mb-4">
+              {(() => {
+                const live = allOrders.filter((o) => o.type === "purchase");
+                const paid = live.filter((o) => o.paymentStatus === "paid");
+                const unpaid = live.filter((o) => o.paymentStatus !== "paid");
+                const sum = (rows) => rows.reduce((n, o) => n + (Number(o.patientPrice) || 0), 0);
+                return (
+                  <Strip items={[
+                    { label: "Lines on file", value: allOrders.length, hint: `${allOrders.length - live.length} consultation-only` },
+                    { label: "Paid", value: money(sum(paid)), hint: `${paid.length} line${paid.length === 1 ? "" : "s"}`, tone: "good" },
+                    { label: "Not paid yet", value: money(sum(unpaid)), hint: `${unpaid.length} line${unpaid.length === 1 ? "" : "s"}`, tone: unpaid.length ? "warn" : "ink" },
+                    { label: "Awaiting instructions", value: allOrders.filter((o) => o.status === "Awaiting Instructions").length, hint: "paid and ordered, patient not told yet" },
+                  ]} />
+                );
+              })()}
+            </div>
             <SectionTitle
               eyebrow="Shared with the whole team"
               title="Orders — payment & fulfillment"
