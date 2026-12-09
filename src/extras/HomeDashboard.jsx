@@ -40,6 +40,8 @@ export default function HomeDashboard({ orders, config, loading, onGo, onOpenPat
   if (overdue.length) attention.push({ tone: "red", text: `${overdue.length} payment${overdue.length === 1 ? "" : "s"} waiting ${s.pending_payment_alert_days}+ days`, act: "Collect", go: "frontdesk" });
   if (late.length) attention.push({ tone: "red", text: `${late.length} supplier order${late.length === 1 ? " is" : "s are"} past the expected date`, act: "Check", go: "ordering" });
   if (k.toOrder) attention.push({ tone: "amber", text: `${k.toOrder} paid item${k.toOrder === 1 ? "" : "s"} ready to order`, act: "Order", go: "ordering" });
+  const shipDue = new Set(orders.filter((o) => o.shipmentStatus === "Due Today" || o.shipmentStatus === "Overdue").map((o) => o.patient)).size;
+  if (shipDue) attention.push({ tone: "amber", text: `${shipDue} membership shipment${shipDue === 1 ? " is" : "s are"} due`, act: "Ship", go: "ordering" });
   if (instr.length) attention.push({ tone: "amber", text: `${instr.length} patient${instr.length === 1 ? "" : "s"} waiting for instructions`, act: "Send", go: "ordering" });
   if (follow.length) attention.push({ tone: "grey", text: `${follow.length} quote${follow.length === 1 ? "" : "s"} not followed up for ${s.quote_follow_up_days}+ days`, act: "Call", go: "followups" });
 

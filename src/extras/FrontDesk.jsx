@@ -6,12 +6,13 @@ import { pendingPayments, paidToday, todayString, waitingAges } from "./ordersLo
 
 /* Front desk: purchases the doctor has sent over that still need payment.
    Payment methods, the "overdue after N days" rule and the time zone all come from the sheets via /api/config. */
-export default function FrontDesk({ orders, loading, error, onReload, config, onUpdate, onOpenPatient }) {
+export default function FrontDesk({ orders, loading, error, onReload, config, onUpdate, onCancel, onOpenPatient }) {
   const settings = config?.settings || {};
   const methods = config?.paymentMethods || [];
   const [query, setQuery] = useState("");
   const [method, setMethod] = useState({}); // visit key -> chosen method
   const [busy, setBusy] = useState(null);
+  const [confirmCancel, setConfirmCancel] = useState(null); // visit key being cancelled
 
   const groups = useMemo(
     () => pendingPayments(orders, settings.timezone, settings.pending_payment_alert_days),
@@ -34,6 +35,13 @@ export default function FrontDesk({ orders, loading, error, onReload, config, on
       if (!ok) break;
     }
     setBusy(null);
+  }
+
+  async function cancel(g) {
+    setBusy(g.key);
+    await onCancel(g.lines.map((l) => l.lineId));
+    setBusy(null);
+    setConfirmCancel(null);
   }
 
   return (
@@ -84,7 +92,15 @@ export default function FrontDesk({ orders, loading, error, onReload, config, on
                 </select>
                 <Btn kind="good" disabled={!method[g.key] || busy === g.key} onClick={() => record(g)}>{busy === g.key ? "Saving…" : "Record payment"}</Btn>
                 {methods.length === 0 && <span className="text-xs" style={{ color: C.clay }}>No payment methods found in the journal sheet.</span>}
+                {onCancel && confirmCancel !== g.key && <button className="text-xs underline ml-auto" style={{ color: C.inkSoft }} onClick={() => setConfirmCancel(g.key)}>Cancel order</button>}
               </div>
+              {onCancel && confirmCancel === g.key && (
+                <div className="flex items-center gap-2 flex-wrap mt-3 pt-3 text-sm" style={{ borderTop: `1px solid ${C.line}` }}>
+                  <span style={{ color: C.ink }}>Cancel this order for <b>{g.patient}</b>? It disappears from the app. The sheet keeps a record that it was cancelled.</span>
+                  <button className="text-xs px-3 py-1.5 rounded-md font-medium" style={{ background: C.clay, color: "white" }} disabled={busy === g.key} onClick={() => cancel(g)}>{busy === g.key ? "Cancelling…" : "Yes, cancel order"}</button>
+                  <button className="text-xs px-3 py-1.5 rounded-md" style={{ border: `1px solid ${C.line}`, color: C.inkSoft }} onClick={() => setConfirmCancel(null)}>Keep it</button>
+                </div>
+              )}
             </div>
           ))}
         </div>
