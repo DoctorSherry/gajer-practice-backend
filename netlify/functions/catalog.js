@@ -1,5 +1,6 @@
 const { readRange } = require("./_lib/sheets");
 const { verifyRequest } = require("./_lib/auth");
+const { loadSettings, isAdminEmail } = require("./_lib/settings");
 const { penVendors } = require("./_lib/pens");
 const { strikerVendors } = require("./_lib/striker");
 const { rowsToObjects, pickField, toNumber, parseStrengthInfo, json, errorResponse, corsHeaders } = require("./_lib/rows");
@@ -19,7 +20,10 @@ const DURATION_KEYS = ["treatment weeks", "duration_weeks", "duration (weeks)", 
 exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return { statusCode: 204, headers: corsHeaders(), body: "" };
   try {
-    await verifyRequest(event);
+    const who = await verifyRequest(event);
+    // Data-quality details (rows that could not be read, supplier tab errors) are for admins only.
+    let isAdmin = false;
+    try { await loadSettings(); isAdmin = isAdminEmail(who.email); } catch { isAdmin = false; }
 
     // Pens live on their own tab of the same workbook. If that tab is missing or unreadable the
     // rest of the catalog must still load, so a failure here is reported, not thrown.
@@ -80,7 +84,7 @@ exports.handler = async (event) => {
       vendors.push(...penVendors(strikerPensRaw).map((v) => ({ ...v, source: "Striker" })));
     } else strikerError = strikerError || strikerPensRaw.error;
 
-    return json(200, { vendors, protocols, skipped, pensError, strikerError, fetchedAt: new Date().toISOString() });
+    return json(200, { vendors, protocols, ...(isAdmin ? { skipped, pensError, strikerError } : {}), fetchedAt: new Date().toISOString() });
   } catch (err) {
     return errorResponse(err);
   }
