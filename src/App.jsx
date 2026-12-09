@@ -6,6 +6,8 @@ import Ordering from "./extras/Ordering";
 import AssistantChat from "./extras/AssistantChat";
 import Admin from "./extras/Admin";
 import PeptideOps from "./extras/PeptideOps";
+import OnlineNow from "./extras/OnlineNow";
+import Journal from "./extras/Journal";
 import { Strip, Chips, Pager, PAGE_SIZE } from "./extras/ui";
 import { pendingPayments, bySupply, prettyPeptide } from "./extras/ordersLogic";
 import { C, FONT_DISPLAY, FONT_ACCENT, FONT_BODY, FONT_MONO, money } from "./theme";
@@ -13,11 +15,11 @@ import {
   Search, User, Plus, X, Printer, History as HistoryIcon, Upload,
   ChevronRight, TrendingDown, TrendingUp, Save, Trash2, AlertCircle,
   FlaskConical, CheckCircle2, RotateCcw, Loader2,
-  Home as HomeIcon, ClipboardList, BarChart3, CreditCard, Package, ListChecks, Download, ShieldCheck, LogOut, Inbox, Bell
+  Home as HomeIcon, ClipboardList, BarChart3, CreditCard, Package, ListChecks, Download, ShieldCheck, LogOut, Inbox, Bell, BookOpen
 } from "lucide-react";
 
 const ORDERS_VIEWS = ["orders", "ordering", "peptideops"];
-const TAB_ICONS = { home: HomeIcon, search: Search, plan: ClipboardList, customblend: FlaskConical, history: HistoryIcon, insights: BarChart3, frontdesk: CreditCard, ordering: Package, orders: ListChecks, peptideops: Inbox, import: Upload, export: Download, admin: ShieldCheck };
+const TAB_ICONS = { home: HomeIcon, search: Search, plan: ClipboardList, customblend: FlaskConical, history: HistoryIcon, insights: BarChart3, frontdesk: CreditCard, ordering: Package, orders: ListChecks, journal: BookOpen, peptideops: Inbox, import: Upload, export: Download, admin: ShieldCheck };
 
 /* ---------------------------------------------------------------
    DESIGN TOKENS — pulled from The Gajer Practice brand deck
@@ -681,6 +683,9 @@ export default function GajerPeptideApp() {
   const [patientIdError, setPatientIdError] = useState("");
   const [activeTab, setActiveTab] = useState("home");
   const [allOrders, setAllOrders] = useState([]);
+  const [journal, setJournal] = useState(null);
+  const [journalLoading, setJournalLoading] = useState(false);
+  const [journalError, setJournalError] = useState("");
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState("");
   const [ordersSavingId, setOrdersSavingId] = useState(null);
@@ -938,11 +943,23 @@ export default function GajerPeptideApp() {
       last = Date.now();
       loadCatalog();
       loadOrders();
+      loadJournal();
     };
     document.addEventListener("visibilitychange", onShow);
     window.addEventListener("focus", onShow);
     return () => { document.removeEventListener("visibilitychange", onShow); window.removeEventListener("focus", onShow); };
   }, [idToken]);
+
+  /* Optional live refresh while the app stays open: the number of seconds comes from the Settings sheet (auto_refresh_seconds; blank or 0 = off). */
+  const autoRefreshSeconds = (appConfig && appConfig.settings && Number(appConfig.settings.auto_refresh_seconds)) || 0;
+  useEffect(() => {
+    if (!idToken || !autoRefreshSeconds) return undefined;
+    const t = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      loadCatalog(); loadOrders(); loadJournal();
+    }, autoRefreshSeconds * 1000);
+    return () => clearInterval(t);
+  }, [idToken, autoRefreshSeconds]);
 
   /* ---------- backend: load known patient IDs once signed in ---------- */
   useEffect(() => {
@@ -1171,6 +1188,25 @@ export default function GajerPeptideApp() {
     if (["orders", "frontdesk", "ordering", "home", "insights"].includes(activeTab) && idToken) loadOrders();
   }, [activeTab, idToken]);
 
+  /* ---------- backend: the sales journal (Master Journal Data sheet + Dr. Gajer's live price list) ---------- */
+  async function loadJournal() {
+    if (!idToken) return;
+    setJournalLoading(true);
+    try {
+      setJournal(await authFetch("/journal"));
+      setJournalError("");
+    } catch (err) {
+      setJournalError(err.message);
+    } finally {
+      setJournalLoading(false);
+    }
+  }
+  const mutateJournal = useCallback((fn) => setJournal((d) => (d ? fn(d) : d)), []);
+  useEffect(() => { if (idToken) loadJournal(); }, [idToken]);
+  useEffect(() => {
+    if (["journal", "insights", "frontdesk"].includes(activeTab) && idToken) loadJournal();
+  }, [activeTab, idToken]);
+
   async function updateOrderField(lineId, patch) {
     setOrdersSavingId(lineId);
     // optimistic update so the UI feels immediate
@@ -1197,6 +1233,8 @@ export default function GajerPeptideApp() {
         paymentStatus: result.paymentStatus ?? o.paymentStatus,
         paymentDate: result.paymentDate ?? o.paymentDate,
       } : o)));
+      if (result.journal && result.journal.logged === false) showToast(`Payment saved, but it could not be added to the Journal: ${result.journal.error || "unknown error"}. Add it there by hand.`);
+      else if (result.journal && result.journal.logged) loadJournal();
       return true;
     } catch (err) {
       showToast(`Update failed: ${err.message}`);
@@ -1316,6 +1354,9 @@ export default function GajerPeptideApp() {
   }, [patientMode]);
 
   const isAdmin = !!(appConfig && appConfig.isAdmin) && !patientMode;
+  // Staff marked "Restricted" in the journal's StaffAccess tab never see the money dashboards.
+  const restricted = !!(appConfig && appConfig.journalRole === "restricted");
+  useEffect(() => { if (restricted && ["home", "insights"].includes(activeTab)) setActiveTab("frontdesk"); }, [restricted, activeTab]);
   const adminIssueCount = catalogSkipped.length + (catalogIssues.pensError ? 1 : 0) + (catalogIssues.strikerError ? 1 : 0) + ((appConfig && appConfig.warnings) ? appConfig.warnings.length : 0) + (configError ? 1 : 0);
   function goToTab(key) { setActiveTab(key === "followups" ? "home" : key); }
   function openPatientFromList(id) { loadExistingPatient(id); setActiveTab("history"); }
@@ -1840,7 +1881,7 @@ export default function GajerPeptideApp() {
           .app-shell .gp-navbtn { width: auto; padding: 8px 11px; }
           .gp-nav-sep { display: none; }
           .gp-user { margin-top: 8px; }
-          .gp-main { padding: 16px 14px 40px; }
+          .gp-main { padding: 16px 14px 40px; width: 100%; max-width: 100%; }
         }
         @media print {
           .print-hide { display: none !important; }
@@ -1875,6 +1916,7 @@ export default function GajerPeptideApp() {
         }
         @keyframes tgp-fade-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
         .tgp-tab-content { animation: tgp-fade-in 0.18s ease; }
+        .tgp-tab-content > * { min-width: 0; max-width: 100%; }
         @keyframes tgp-spin { to { transform: rotate(360deg); } }
         .tgp-spin { animation: tgp-spin 0.8s linear infinite; }
         .tgp-toast {
@@ -1894,7 +1936,7 @@ export default function GajerPeptideApp() {
             <button
               onClick={() => {
                 setPatientMode((v) => !v);
-                if (!patientMode && (["import", "history", "home", "insights", "frontdesk", "ordering", "orders", "peptideops", "admin"].includes(activeTab))) setActiveTab("search");
+                if (!patientMode && (["import", "history", "home", "insights", "frontdesk", "ordering", "orders", "journal", "peptideops", "admin"].includes(activeTab))) setActiveTab("search");
               }}
               title=""
               style={{ position: "relative", background: "none", border: "none", padding: 0, cursor: "pointer", lineHeight: 0 }}
@@ -1920,11 +1962,13 @@ export default function GajerPeptideApp() {
             ["insights", "Insights"],
             ["frontdesk", "Front Desk"],
             ["orders", "Orders"],
+            ["journal", "Journal"],
             ["import", "Catalog"],
             ["export", "Export"],
             ["admin", "Admin"],
           ]
-            .filter(([key]) => !(patientMode && ["history", "import", "orders", "home", "insights", "frontdesk", "ordering", "peptideops"].includes(key)))
+            .filter(([key]) => !(patientMode && ["history", "import", "orders", "journal", "home", "insights", "frontdesk", "ordering", "peptideops"].includes(key)))
+            .filter(([key]) => !(restricted && ["home", "insights"].includes(key)))
             .filter(([key]) => key !== "admin" || isAdmin)
             .map(([key, label]) => (
             <React.Fragment key={key}>
@@ -1962,6 +2006,7 @@ export default function GajerPeptideApp() {
           <div className="gp-user">
             {authProfile ? (
               <>
+                <OnlineNow authFetch={authFetch} everySeconds={patientMode ? 0 : (appConfig && appConfig.settings && Number(appConfig.settings.presence_ping_seconds)) || 0} myEmail={authProfile.email} />
                 <div style={{ fontSize: 11, opacity: 0.7 }}>Signed in as</div>
                 <div style={{ color: "#fff", fontWeight: 600, fontSize: 13 }}>{authProfile.name}</div>
                 <div style={{ fontSize: 11, opacity: 0.7, wordBreak: "break-all" }}>{authProfile.email}</div>
@@ -2188,7 +2233,7 @@ export default function GajerPeptideApp() {
         )}
 
         {/* ===================== HOME / FRONT DESK / ORDERING ===================== */}
-        {activeTab === "home" && !patientMode && (
+        {activeTab === "home" && !patientMode && !restricted && (
           <HomeDashboard orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} userName={authProfile ? authProfile.name : ""} />
         )}
         {ORDERS_VIEWS.includes(activeTab) && !patientMode && (
@@ -2199,13 +2244,16 @@ export default function GajerPeptideApp() {
             )}
           </div>
         )}
-        {activeTab === "peptideops" && !patientMode && <PeptideOps authFetch={authFetch} />}
+        {activeTab === "peptideops" && !patientMode && <PeptideOps authFetch={authFetch} vendors={rawVendors} tz={appConfig ? appConfig.settings.timezone : undefined} toast={showToast} />}
 
         {activeTab === "admin" && isAdmin && (
           <Admin skipped={catalogSkipped} pensError={catalogIssues.pensError} strikerError={catalogIssues.strikerError} warnings={(appConfig && appConfig.warnings) || []} configError={configError} catalogError={catalogError} loading={catalogLoading} onRecheck={() => { loadCatalog(); setConfigNonce((n) => n + 1); }} />
         )}
-        {activeTab === "insights" && !patientMode && (
-          <Insights orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} />
+        {activeTab === "insights" && !patientMode && !restricted && (
+          <Insights orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} authFetch={authFetch} journal={journal} journalError={journalError} />
+        )}
+        {activeTab === "journal" && !patientMode && (
+          <Journal journal={journal} loading={journalLoading} error={journalError} onReload={loadJournal} mutate={mutateJournal} authFetch={authFetch} tz={appConfig ? appConfig.settings.timezone : undefined} role={appConfig ? appConfig.journalRole : "full"} toast={showToast} />
         )}
         {activeTab === "frontdesk" && !patientMode && (
           <FrontDesk orders={allOrders} loading={ordersLoading} error={ordersError} onReload={loadOrders} config={appConfig} onUpdate={updateOrderField} onCancel={cancelOrderLines} onOpenPatient={openPatientFromList} />
@@ -3465,7 +3513,7 @@ export default function GajerPeptideApp() {
       </div>
 
       {!patientMode && idToken && appConfig && (
-        <AssistantChat orders={allOrders} config={appConfig} patientIds={patientIndex} onGo={goToTab} onOpenPatient={openPatientFromList} />
+        <AssistantChat orders={allOrders} config={appConfig} patientIds={patientIndex} onGo={goToTab} onOpenPatient={openPatientFromList} authFetch={authFetch} />
       )}
       {toast && (
         <div
