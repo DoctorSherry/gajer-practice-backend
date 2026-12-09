@@ -33,54 +33,87 @@ function getAuth() {
   return cachedAuth;
 }
 
+// One signed-in Sheets client is reused between calls (a fresh Google sign-in on every read was slow and used up
+// the per-minute quota). It signs in again only when the token is missing or about to expire.
+let cachedSheets = null;
 async function getClient() {
   const auth = getAuth();
-  await auth.authorize();
-  return google.sheets({ version: "v4", auth });
+  const exp = auth.credentials && auth.credentials.expiry_date;
+  if (!cachedSheets || !exp || exp - Date.now() < 60 * 1000) {
+    await auth.authorize();
+    cachedSheets = google.sheets({ version: "v4", auth });
+  }
+  return cachedSheets;
 }
+
+// Google answers "too many requests" (429) or a brief server hiccup (5xx) now and then. Retry twice with a short
+// wait instead of showing the person an error for something that clears by itself.
+async function withRetry(fn, only429) {
+  let last;
+  for (let i = 0; i < 3; i++) {
+    try { return await fn(); }
+    catch (err) {
+      last = err;
+      const code = Number(err && (err.code || (err.response && err.response.status)));
+      const tooMany = code === 429 || /quota|rate limit/i.test(String(err && err.message));
+      // Adding a row is retried only when Google says it did nothing (429), so a row is never added twice.
+      const transient = only429 ? tooMany : tooMany || [500, 502, 503, 504].includes(code) || /ECONNRESET|ETIMEDOUT|socket hang up|EAI_AGAIN/i.test(String(err && err.message));
+      if (!transient || i === 2) throw err;
+      await new Promise((r) => setTimeout(r, 500 * (i + 1) + Math.floor(Math.random() * 300)));
+    }
+  }
+  throw last;
+}
+
+// Reads that arrive within a few seconds of each other (several screens asking for the same tab) share one answer.
+// Any write through this module clears the saved answers for that spreadsheet.
+const READ_TTL_MS = 5000;
+const readCache = new Map(); // "id|range" -> { at, promise }
+const tabOfRange = (range) => { const i = String(range).lastIndexOf("!"); return (i < 0 ? String(range) : String(range).slice(0, i)).replace(/^'|'$/g, "").replace(/''/g, "'"); };
+const forget = (id, range) => { const tab = tabOfRange(range); for (const k of readCache.keys()) if (k.startsWith(`${id}|`) && tabOfRange(k.slice(id.length + 1)) === tab) readCache.delete(k); };
 
 /** Read a range (e.g. "Sheet1" or "Sheet1!A:Z") and return raw rows (array of arrays). */
 async function readRange(spreadsheetId, range) {
   if (!spreadsheetId) throw new Error(`Missing spreadsheet ID for range "${range}"`);
-  const sheets = await getClient();
-  const res = await sheets.spreadsheets.values.get({ spreadsheetId, range });
-  return res.data.values || [];
+  const key = `${spreadsheetId}|${range}`;
+  const hit = readCache.get(key);
+  if (hit && Date.now() - hit.at < READ_TTL_MS) return (await hit.promise).map((r) => r.slice());
+  const promise = withRetry(async () => {
+    const sheets = await getClient();
+    const res = await sheets.spreadsheets.values.get({ spreadsheetId, range });
+    return res.data.values || [];
+  });
+  readCache.set(key, { at: Date.now(), promise });
+  promise.catch(() => readCache.delete(key));
+  return (await promise).map((r) => r.slice());
 }
 
 /** Append one row to the end of a sheet/tab. */
 async function appendRow(spreadsheetId, range, row) {
-  const sheets = await getClient();
-  await sheets.spreadsheets.values.append({
-    spreadsheetId,
-    range,
-    valueInputOption: "RAW",
-    insertDataOption: "INSERT_ROWS",
-    requestBody: { values: [row] },
-  });
+  await withRetry(async () => {
+    const sheets = await getClient();
+    await sheets.spreadsheets.values.append({ spreadsheetId, range, valueInputOption: "RAW", insertDataOption: "INSERT_ROWS", requestBody: { values: [row] } });
+  }, true);
+  forget(spreadsheetId, range);
 }
 
 /** Append several rows in one call (one visit producing multiple peptide lines). */
 async function appendRows(spreadsheetId, range, rows) {
-  const sheets = await getClient();
-  await sheets.spreadsheets.values.append({
-    spreadsheetId,
-    range,
-    valueInputOption: "RAW",
-    insertDataOption: "INSERT_ROWS",
-    requestBody: { values: rows },
-  });
+  await withRetry(async () => {
+    const sheets = await getClient();
+    await sheets.spreadsheets.values.append({ spreadsheetId, range, valueInputOption: "RAW", insertDataOption: "INSERT_ROWS", requestBody: { values: rows } });
+  }, true);
+  forget(spreadsheetId, range);
 }
 
 /** Overwrite an exact range (e.g. "Orders!A5:U5") with new values — used to
  * update a specific existing row in place (Orders tab operational fields). */
 async function updateRange(spreadsheetId, range, values) {
-  const sheets = await getClient();
-  await sheets.spreadsheets.values.update({
-    spreadsheetId,
-    range,
-    valueInputOption: "RAW",
-    requestBody: { values: [values] },
+  await withRetry(async () => {
+    const sheets = await getClient();
+    await sheets.spreadsheets.values.update({ spreadsheetId, range, valueInputOption: "RAW", requestBody: { values: [values] } });
   });
+  forget(spreadsheetId, range);
 }
 
 /** Make sure a tab is at least `count` columns wide (new columns are added on the right).
@@ -100,8 +133,11 @@ async function ensureColumns(spreadsheetId, tab, count) {
 
 /** Empty a range without removing the rows (so no other row's position shifts). */
 async function clearRange(spreadsheetId, range) {
-  const sheets = await getClient();
-  await sheets.spreadsheets.values.clear({ spreadsheetId, range });
+  await withRetry(async () => {
+    const sheets = await getClient();
+    await sheets.spreadsheets.values.clear({ spreadsheetId, range });
+  });
+  forget(spreadsheetId, range);
 }
 
 /** 1 -> "A", 15 -> "O" */

@@ -92,7 +92,17 @@ function errorResponse(err) {
   const status = err.name === "AuthError" ? 401 : err.statusCode || 500;
   // eslint-disable-next-line no-console
   console.error(err);
-  return json(status, { error: err.message || "Internal error" });
+  return json(status, { error: plainMessage(err) });
+}
+
+// Google's own wording for a few common problems is not helpful to a front-desk screen; say what to do instead.
+function plainMessage(err) {
+  const msg = String((err && err.message) || "Internal error");
+  const me = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || "the app's service account";
+  if (/protected cell or object/i.test(msg)) return `The sheet has protection on that part, so the app can't save there. The sheet's owner needs to open Data > Protect sheets and ranges and add ${me} as an editor of the protected range (or remove the protection).`;
+  if (/quota|rate limit|too many requests/i.test(msg)) return "Google Sheets is busy right now. Please try again in a few seconds.";
+  if (/does not have permission|permission denied|caller does not have/i.test(msg)) return `The app's account (${me}) doesn't have access to that sheet. Share the sheet with it (Editor to save changes, Viewer to read).`;
+  return msg;
 }
 
 module.exports = { rowsToObjects, pickField, toNumber, parseStrengthInfo, json, errorResponse, corsHeaders };
