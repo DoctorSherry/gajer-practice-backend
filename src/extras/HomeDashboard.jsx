@@ -3,6 +3,7 @@ import { Wallet, Percent } from "lucide-react";
 import { C, FONT_DISPLAY, FONT_MONO, money } from "../theme";
 import { Card, Kpi, Empty, RingKpi } from "./ui";
 import { AreaChart, Ring, Sparkline } from "./charts";
+import { collectedOf } from "./journalLogic";
 import { kpis, weeklyRevenue, purchaseStages, pendingPayments, quoteFollowUps, bySupply, awaitingInstructions, dailyRevenue } from "./ordersLogic";
 
 const weekLabel = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
@@ -20,11 +21,37 @@ function greeting(tz, name) {
   return name ? `${part}, ${name}` : part;
 }
 
-export default function HomeDashboard({ orders, config, loading, onGo, onOpenPatient, userName }) {
+export default function HomeDashboard({ orders, config, loading, onGo, onOpenPatient, userName, journal }) {
   const s = config?.settings || {};
   const tz = s.timezone;
-  const k = useMemo(() => kpis(orders, tz), [orders, tz]);
-  const weeks = useMemo(() => weeklyRevenue(orders, tz, Number(s.dashboard_trend_weeks) || 1), [orders, tz, s.dashboard_trend_weeks]);
+  const kOrders = useMemo(() => kpis(orders, tz), [orders, tz]);
+  const weeksOrders = useMemo(() => weeklyRevenue(orders, tz, Number(s.dashboard_trend_weeks) || 1), [orders, tz, s.dashboard_trend_weeks]);
+  // Money comes from the Journal (the practice's record of every sale). Orders stay the source for payments waiting, supplier steps and quotes.
+  const jtx = journal && Array.isArray(journal.transactions) && journal.transactions.length ? journal.transactions : null;
+  const fromJournal = useMemo(() => {
+    if (!jtx) return null;
+    const todayIso = new Date().toLocaleDateString("en-CA", { timeZone: tz });
+    const monthKey = todayIso.slice(0, 7);
+    const lm = new Date(+todayIso.slice(0, 4), +todayIso.slice(5, 7) - 2, 1);
+    const lastKey = `${lm.getFullYear()}-${String(lm.getMonth() + 1).padStart(2, "0")}`;
+    const n = Number(s.dashboard_trend_weeks) || 1;
+    const t0 = new Date(+todayIso.slice(0, 4), +todayIso.slice(5, 7) - 1, +todayIso.slice(8, 10));
+    const monday = new Date(t0); monday.setDate(t0.getDate() - ((t0.getDay() + 6) % 7));
+    const buckets = Array.from({ length: n }, (_, i) => { const st = new Date(monday); st.setDate(monday.getDate() - (n - 1 - i) * 7); return { start: st, total: 0 }; });
+    let month = 0, last = 0, today = 0;
+    jtx.forEach((t) => {
+      const d = t.date || ""; if (d.length < 10) return;
+      const c = collectedOf(t);
+      if (d.startsWith(monthKey)) month += c;
+      if (d.startsWith(lastKey)) last += c;
+      if (d === todayIso) today += c;
+      const dt = new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
+      for (let i = buckets.length - 1; i >= 0; i--) { if (dt >= buckets[i].start) { buckets[i].total += c; break; } }
+    });
+    return { month, last, today, weeks: buckets };
+  }, [jtx, tz, s.dashboard_trend_weeks]);
+  const k = fromJournal ? { ...kOrders, monthRevenue: fromJournal.month, lastMonthRevenue: fromJournal.last } : kOrders;
+  const weeks = fromJournal ? fromJournal.weeks : weeksOrders;
   const stages = useMemo(() => purchaseStages(orders), [orders]);
   const days = useMemo(() => dailyRevenue(orders, tz, 1), [orders, tz]);
   const pending = useMemo(() => pendingPayments(orders, tz, s.pending_payment_alert_days), [orders, tz, s.pending_payment_alert_days]);
@@ -62,7 +89,7 @@ export default function HomeDashboard({ orders, config, loading, onGo, onOpenPat
       </div>
 
       <div className="gp-grid-4">
-        <Kpi icon={Wallet} label="Paid this month" value={money(k.monthRevenue)}
+        <Kpi icon={Wallet} label="Paid this month" value={money(k.monthRevenue)} hint={fromJournal ? "from the sales journal" : undefined}
           delta={delta === null ? undefined : { text: `${delta >= 0 ? "+" : ""}${delta}% vs last month`, tone: delta >= 0 ? "good" : "bad" }}
           spark={<Sparkline values={spark} />} />
         <RingKpi label="Waiting for payment" tone={overdue.length ? "bad" : "ink"} onClick={() => onGo("frontdesk")}
@@ -79,7 +106,7 @@ export default function HomeDashboard({ orders, config, loading, onGo, onOpenPat
 
       <div className="gp-grid-3">
         <Card className="gp-span-2" eyebrow="Money collected" title="Each week, last 8 weeks"
-          right={<div className="text-xs" style={{ color: C.inkSoft }}>The dot on the right is this week</div>}>
+          right={<div className="text-xs" style={{ color: C.inkSoft }}>{fromJournal ? "From the sales journal. " : ""}The dot on the right is this week</div>}>
           {orders.length === 0 && loading ? <Empty>Loading…</Empty> : (
             <AreaChart items={weeks.map((b, i) => ({ label: weekLabel(b.start), detail: `Week of ${weekLabel(b.start)}`, value: b.total }))} fmt={money} ariaLabel="Paid revenue by week" />
           )}
@@ -89,7 +116,7 @@ export default function HomeDashboard({ orders, config, loading, onGo, onOpenPat
             <Ring segs={[{ frac: Math.min(goalFrac || 0, 1), color: "#A9781F" }]} center={goalFrac === null ? "—" : `${Math.round(goalFrac * 100)}%`} size={150} stroke={13} font={32} label="Progress this month" />
             <div className="text-sm" style={{ color: C.inkSoft }}>
               {goal ? <>of your <b style={{ color: C.ink }}>{money(goal)}</b> goal</> : <>last month: <b style={{ color: C.ink }}>{money(k.lastMonthRevenue)}</b></>}
-              <br />paid today <b style={{ color: C.ink }}>{money(days.flat().find((d) => d.today)?.total || 0)}</b>
+              <br />paid today <b style={{ color: C.ink }}>{money(fromJournal ? fromJournal.today : (days.flat().find((d) => d.today)?.total || 0))}</b>
             </div>
           </div>
         </Card>
