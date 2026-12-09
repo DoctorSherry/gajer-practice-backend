@@ -34,7 +34,7 @@ function barPath(x, y, w, h, r) {
  * Column chart over time.  items: [{ key, label, value, detail? }]
  * Hovering (or keyboard-focusing) a column shows its full value; the last column is the accent.
  */
-export function ColumnChart({ items, fmt, ariaLabel, height = 190, cats = false, strong = null, soft = null }) {
+export function ColumnChart({ items, fmt, ariaLabel, height = 190, cats = false, strong = null, soft = null, onPick = null }) {
   const [hover, setHover] = useState(null);
     const W = cats ? 400 : 620, padL = 44, padR = 8, padT = 18;
   const H = height;
@@ -76,7 +76,7 @@ export function ColumnChart({ items, fmt, ariaLabel, height = 190, cats = false,
           const isLast = cats ? i === maxIdx : i === lastIdx;
           const active = hover === i;
           return (
-            <g key={it.key ?? i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} tabIndex={0} role="img" aria-label={`${it.label}: ${fmt(it.value)}`} style={{ outline: "none", cursor: "default" }}>
+            <g key={it.key ?? i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} tabIndex={0} role={onPick ? "button" : "img"} aria-label={`${it.label}: ${fmt(it.value)}`} onClick={onPick ? () => onPick(it) : undefined} onKeyDown={onPick ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(it); } } : undefined} style={{ outline: "none", cursor: onPick ? "pointer" : "default" }}>
               <rect x={padL + slot * i} y={padT} width={slot} height={H - padT - padB} fill="transparent" />
               {it.value > 0 && <path d={barPath(cx - bw / 2, y(it.value), bw, h, 4)} fill={isLast || active ? cStrong : cSoft} />}
               {it.value === 0 && <rect x={cx - bw / 2} y={H - padB - 2} width={bw} height={2} rx="1" fill={C.line} />}
@@ -103,13 +103,13 @@ export function ColumnChart({ items, fmt, ariaLabel, height = 190, cats = false,
 }
 
 /** Horizontal bars for a ranked list: name, thin rounded bar, value at the tip. rows: [{ name, value, note? }] */
-export function RankBars({ rows, fmt, empty = "Nothing yet." }) {
+export function RankBars({ rows, fmt, empty = "Nothing yet.", onPick = null, activeName = null }) {
   const max = Math.max(1, ...rows.map((r) => r.value));
   if (!rows.length) return <div className="text-sm py-4 text-center" style={{ color: C.inkSoft }}>{empty}</div>;
   return (
     <div className="flex flex-col gap-3">
       {rows.map((r, i) => (
-        <div key={r.name} title={`${r.name}: ${fmt(r.value)}${r.note ? ` · ${r.note}` : ""}`}>
+        <div key={r.name} title={`${r.name}: ${fmt(r.value)}${r.note ? ` · ${r.note}` : ""}${onPick ? " · click to see the sales" : ""}`} role={onPick ? "button" : undefined} tabIndex={onPick ? 0 : undefined} onClick={onPick ? () => onPick(r) : undefined} onKeyDown={onPick ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(r); } } : undefined} className={onPick ? "rounded-lg px-2 py-1 -mx-2 cursor-pointer hover:bg-black/5" : ""} style={activeName === r.name ? { background: "#E3EFEA" } : undefined}>
           <div className="flex items-baseline justify-between gap-3 text-sm mb-1">
             <span className="truncate" style={{ color: C.ink }}>{r.name}</span>
             <span className="shrink-0" style={{ fontFamily: FONT_MONO, color: C.ink, fontWeight: 600 }}>{fmt(r.value)}{r.note && <span style={{ color: C.inkSoft, fontWeight: 400 }}> · {r.note}</span>}</span>
@@ -210,7 +210,7 @@ export function Ring({ segs, center, sub, size = 76, stroke = 9, font = 18, labe
 }
 
 /** Smooth area line over time. items: [{ label, value, detail? }]. The last point is the "now" marker with a value bubble. */
-export function AreaChart({ items, fmt, ariaLabel, height = 180 }) {
+export function AreaChart({ items, fmt, ariaLabel, height = 180, onPick = null }) {
   const [hover, setHover] = useState(null);
   if (!items.length) return <div className="text-sm" style={{ color: C.inkSoft }}>Nothing to show yet.</div>;
   const W = 560, padL = 10, padR = 14, top = 28, base = height - 30;
@@ -239,7 +239,7 @@ export function AreaChart({ items, fmt, ariaLabel, height = 180 }) {
       <circle cx={last[0]} cy={last[1]} r="7" fill="#A9781F" stroke="#fff" strokeWidth="3" />
       {items.map((it, i) => (
         <g key={i}>
-          <rect x={x(i) - (W / items.length) / 2} y="0" width={W / items.length} height={height} fill="transparent" onMouseEnter={() => setHover(i)}><title>{`${it.detail || it.label}: ${fmt ? fmt(it.value) : it.value}`}</title></rect>
+          <rect x={x(i) - (W / items.length) / 2} y="0" width={W / items.length} height={height} fill="transparent" style={{ cursor: onPick ? "pointer" : "default" }} onClick={onPick ? () => onPick(it) : undefined} onMouseEnter={() => setHover(i)}><title>{`${it.detail || it.label}: ${fmt ? fmt(it.value) : it.value}`}</title></rect>
           {(i % showEvery === 0 || i === items.length - 1) && <text x={x(i)} y={height - 8} textAnchor="middle" fontSize="11" fill={i === cur ? C.ink : C.inkSoft} fontWeight={i === cur ? 700 : 400}>{it.label}</text>}
         </g>
       ))}

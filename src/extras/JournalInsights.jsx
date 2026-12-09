@@ -12,7 +12,7 @@ const money0 = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /** A real calendar for one month: every day shows what was sold. Darker = busier. */
-function DayCalendar({ weeks }) {
+function DayCalendar({ weeks, onPick, pickedDay }) {
   const max = Math.max(1, ...weeks.flat().filter((d) => d && !d.future).map((d) => d.total));
   const shade = ["#F6F1E6", "#EFE3C0", "#E3CB8E", "#CDA24A", "#A8781F"];
   const level = (v) => (v <= 0 ? 0 : Math.min(4, 1 + Math.floor((v / max) * 3.999)));
@@ -20,10 +20,10 @@ function DayCalendar({ weeks }) {
     <div role="table" aria-label="Sales each day" style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 4 }}>
       {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => <div key={d} className="text-center text-xs" style={{ color: C.inkSoft }}>{d}</div>)}
       {weeks.flat().map((d, i) => !d || !d.label ? <div key={i} /> : (
-        <div key={i} title={`${d.label}: ${money(d.total)}`} className="rounded-md px-1 py-1.5 text-center" style={{ background: d.future ? "transparent" : shade[level(d.total)], border: `1px solid ${d.today ? C.ink : C.line}`, opacity: d.future ? 0.45 : 1, minHeight: 46 }}>
+        <button type="button" key={i} disabled={d.future} onClick={() => onPick(d.iso)} aria-pressed={pickedDay === d.iso} aria-label={`Show sales on ${d.label}`} title={`${d.label}: ${money(d.total)}${d.future ? "" : " · click to see the sales"}`} className="rounded-md px-1 py-1.5 text-center" style={{ background: d.future ? "transparent" : shade[level(d.total)], border: pickedDay === d.iso ? `2px solid ${C.success}` : `1px solid ${d.today ? C.ink : C.line}`, opacity: d.future ? 0.45 : 1, minHeight: 46, cursor: d.future ? "default" : "pointer", width: "100%" }}>
           <div className="text-xs" style={{ color: level(d.total) >= 3 ? "#FFFFFF" : C.inkSoft }}>{d.n}</div>
           <div style={{ fontFamily: FONT_MONO, fontSize: 11, fontWeight: d.total > 0 ? 600 : 400, color: level(d.total) >= 3 ? "#FFFFFF" : d.total > 0 ? C.ink : C.inkSoft }}>{d.future ? "" : d.total > 0 ? money0(d.total) : "–"}</div>
-        </div>
+        </button>
       ))}
     </div>
   );
@@ -41,7 +41,7 @@ const LOC_COLORS = [C.success, GOLD, "#5F7F8F", "#B5715C"];
 const pctOf = (n, d) => (d > 0 ? Math.round((n / d) * 100) : 0);
 
 /** The year as twelve tiles: size of the bar = how that month did, a crown on the best one, quarter totals on top, and the change from last year. */
-function YearGlance({ rows, year, prevTotal, todayYm }) {
+function YearGlance({ rows, year, prevTotal, todayYm, selectedYm, onPick, onQuarter, pickedQuarter }) {
   const total = rows.reduce((n, r) => n + r.total, 0);
   const max = Math.max(1, ...rows.map((r) => r.total));
   const best = rows.reduce((b, r, i) => (r.total > rows[b].total ? i : b), 0);
@@ -52,25 +52,27 @@ function YearGlance({ rows, year, prevTotal, todayYm }) {
       right={<div className="text-right"><div style={{ fontFamily: FONT_MONO, fontSize: 22, fontWeight: 700, color: C.ink }}>{money(total)}</div>{change !== null && <div className="text-xs font-medium" style={{ color: change >= 0 ? C.success : C.clay }}>{change >= 0 ? "▲" : "▼"} {Math.abs(change)}% vs {year - 1}</div>}</div>}>
       <div className="grid gap-2 mb-4" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
         {quarters.map((q, i) => (
-          <div key={i} className="rounded-lg px-3 py-2" style={{ background: C.paper, border: `1px solid ${C.line}` }}>
+          <button type="button" key={i} onClick={() => onQuarter(i)} aria-pressed={pickedQuarter === i} aria-label={`Show Q${i + 1} ${year} sales`} title={`Click to see every sale in Q${i + 1}`} className="rounded-lg px-3 py-2 text-left cursor-pointer hover:shadow-md" style={{ background: pickedQuarter === i ? "#E3EFEA" : C.paper, border: pickedQuarter === i ? `2px solid ${C.success}` : `1px solid ${C.line}` }}>
             <div className="flex justify-between text-xs" style={{ color: C.inkSoft }}><span className="font-medium">Q{i + 1}</span><span>{pctOf(q, total)}%</span></div>
             <div style={{ fontFamily: FONT_MONO, fontSize: 13, fontWeight: 600 }}>{money0(q)}</div>
-          </div>
+          </button>
         ))}
       </div>
       <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(112px, 1fr))" }}>
         {rows.map((r, i) => {
           const future = `${year}-${String(i + 1).padStart(2, "0")}` > todayYm;
           const isBest = total > 0 && i === best && r.total > 0;
+          const selected = selectedYm === `${year}-${String(i + 1).padStart(2, "0")}`;
           return (
-            <div key={r.name} title={`${r.name} ${year}: ${money(r.total)}`} className="rounded-lg p-3 relative" style={{ background: isBest ? "#FBF3DC" : C.card, border: `1px solid ${isBest ? GOLD : C.line}`, opacity: future ? 0.5 : 1 }}>
-              <div className="flex items-center justify-between text-xs" style={{ color: C.inkSoft }}><span className="font-medium">{r.name.slice(0, 3)}</span>{isBest && <span style={{ color: GOLD_DK, fontWeight: 700 }}>Best</span>}</div>
+            <button type="button" key={r.name} onClick={() => onPick(`${year}-${String(i + 1).padStart(2, "0")}`)} aria-pressed={selected} aria-label={`Show ${r.name} ${year} details`} title={`Click to see ${r.name} ${year} in detail: ${money(r.total)}`} className="rounded-lg p-3 relative text-left cursor-pointer transition hover:shadow-md" style={{ background: selected ? "#E3EFEA" : isBest ? "#FBF3DC" : C.card, border: selected ? `2px solid ${C.success}` : `1px solid ${isBest ? GOLD : C.line}`, opacity: future && !selected ? 0.6 : 1, outline: "none" }}>
+              <div className="flex items-center justify-between text-xs" style={{ color: C.inkSoft }}><span className="font-medium">{r.name.slice(0, 3)}</span><span style={{ whiteSpace: "nowrap" }}>{isBest && <span style={{ color: GOLD_DK, fontWeight: 700 }}>Best</span>}{selected && <span title="Report below is for this month" style={{ color: C.success, fontWeight: 700, marginLeft: isBest ? 6 : 0 }}>●</span>}</span></div>
               <div className="mt-1" style={{ fontFamily: FONT_MONO, fontSize: 15, fontWeight: 700, color: r.total > 0 ? C.ink : C.inkSoft }}>{future ? "–" : r.total > 0 ? money0(r.total) : "$0"}</div>
               <div className="mt-2 rounded-full overflow-hidden" style={{ height: 5, background: "#EFE9DC" }}><div style={{ width: `${future ? 0 : (r.total / max) * 100}%`, height: "100%", background: isBest ? GOLD_DK : GOLD, borderRadius: 999 }} /></div>
-            </div>
+            </button>
           );
         })}
       </div>
+      <Help>Click any month for its full report, or a quarter to see every sale in it.</Help>
     </Card>
   );
 }
@@ -135,6 +137,11 @@ export default function PracticeRevenue({ journal, tz }) {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: tz });
   const [year, setYear] = useState("all");
   const [ym, setYm] = useState(today.slice(0, 7));
+  const [drill, setDrill] = useState(null); // { id, title, test } - a list of the sales behind whatever was clicked
+  function showSales(title, test, id) {
+    setDrill((d) => (d && d.id === id ? null : { id, title, test }));
+    setTimeout(() => { const el = document.getElementById("sales-drill"); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, 80);
+  }
   const tx = journal ? journal.transactions : [];
   const years = useMemo(() => [...new Set(tx.map((t) => (t.date || "").slice(0, 4)).filter(Boolean))].sort().reverse(), [tx]);
   const inYear = useMemo(() => (year === "all" ? tx : tx.filter((t) => (t.date || "").startsWith(year))), [tx, year]);
@@ -144,7 +151,7 @@ export default function PracticeRevenue({ journal, tz }) {
   const byPay = useMemo(() => groupRevenue(inYear, (t) => t.payment).filter((r) => r.lines > 0), [inYear]);
   const byProd = useMemo(() => groupRevenue(inYear, (t) => t.productName).filter((r) => r.revenue !== 0).slice(0, 8), [inYear]);
   const report = useMemo(() => (journal ? categoryReport(tx, journal.products || journal.inventory, ym) : []), [tx, journal, ym]);
-  const months = useMemo(() => [...new Set([today.slice(0, 7), ...tx.map((t) => (t.date || "").slice(0, 7)).filter(Boolean)])].sort().reverse(), [tx, today]);
+  const months = useMemo(() => [...new Set([today.slice(0, 7), ym, ...tx.map((t) => (t.date || "").slice(0, 7)).filter(Boolean)])].sort().reverse(), [tx, today]);
   const days = useMemo(() => dailySeries(tx, ym), [tx, ym]);
   const tableYear = year === "all" ? today.slice(0, 4) : year;
   const yearRows = useMemo(() => {
@@ -161,13 +168,14 @@ export default function PracticeRevenue({ journal, tz }) {
     while (cells.length % 7) cells.push(null);
     const out = [];
     for (let i = 0; i < cells.length; i += 7) {
-      out.push(cells.slice(i, i + 7).map((d) => (d ? { n: d.day, total: d.total, label: new Date(y, m - 1, d.day).toLocaleDateString("en-US", { month: "short", day: "numeric" }), today: `${ym}-${String(d.day).padStart(2, "0")}` === today, future: `${ym}-${String(d.day).padStart(2, "0")}` > today } : { total: 0, future: true })));
+      out.push(cells.slice(i, i + 7).map((d) => (d ? { n: d.day, total: d.total, iso: `${ym}-${String(d.day).padStart(2, "0")}`, label: new Date(y, m - 1, d.day).toLocaleDateString("en-US", { month: "short", day: "numeric" }), today: `${ym}-${String(d.day).padStart(2, "0")}` === today, future: `${ym}-${String(d.day).padStart(2, "0")}` > today } : { total: 0, future: true })));
     }
     return out;
   }, [days, ym, today]);
   if (!journal) return <Empty>Loading the journal…</Empty>;
   if (!tx.length) return <Empty>No sales in the journal yet.</Empty>;
 
+  function pickMonth(v) { setYm(v); setTimeout(() => { const el = document.getElementById("month-report"); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60); }
   const reportTotal = report.reduce((n, c) => n + c.revenue, 0);
   function download(name, csv) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = name; a.click(); }
   function exportLines() {
@@ -181,10 +189,10 @@ export default function PracticeRevenue({ journal, tz }) {
   return (
     <>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Kpi icon={Wallet} label="Today" value={money(p.today)} tone="good" hint={both(p.today, p.cToday, p.uToday, "")} />
-        <Kpi icon={Wallet} label="This month" value={money(p.month)} hint={both(p.month, p.cMonth, p.uMonth, `${p.activeMonth} customers`)} />
-        <Kpi icon={Wallet} label={`This quarter (Q${p.quarterNo})`} value={money(p.quarter)} hint={both(p.quarter, p.cQuarter, p.uQuarter, `${p.activeQuarter} customers`)} />
-        <Kpi icon={Wallet} label="This year" value={money(p.year)} hint={both(p.year, p.cYear, p.uYear, `${p.activeYear} customers`)} />
+        <Kpi icon={Wallet} label="Today" value={money(p.today)} tone="good" hint={both(p.today, p.cToday, p.uToday, "Click to see the sales")} onClick={() => showSales(`Today (${today})`, (t) => t.date === today, "k:today")} />
+        <Kpi icon={Wallet} label="This month" value={money(p.month)} hint={both(p.month, p.cMonth, p.uMonth, `${p.activeMonth} customers`)} onClick={() => showSales(monthName(today.slice(0, 7)), (t) => (t.date || "").startsWith(today.slice(0, 7)), "k:month")} />
+        <Kpi icon={Wallet} label={`This quarter (Q${p.quarterNo})`} value={money(p.quarter)} hint={both(p.quarter, p.cQuarter, p.uQuarter, `${p.activeQuarter} customers`)} onClick={() => { const q0 = (p.quarterNo - 1) * 3; const mm = [1, 2, 3].map((k) => `${today.slice(0, 4)}-${String(q0 + k).padStart(2, "0")}`); showSales(`Q${p.quarterNo} ${today.slice(0, 4)}`, (t) => mm.some((m) => (t.date || "").startsWith(m)), "k:quarter"); }} />
+        <Kpi icon={Wallet} label="This year" value={money(p.year)} hint={both(p.year, p.cYear, p.uYear, `${p.activeYear} customers`)} onClick={() => showSales(`All of ${today.slice(0, 4)}`, (t) => (t.date || "").startsWith(today.slice(0, 4)), "k:year")} />
       </div>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <Kpi icon={TrendingUp} label="Where this month is heading" value={money(p.projMonth)} hint={`at today's pace · ${p.daysLeftInMonth} days left`} />
@@ -197,21 +205,35 @@ export default function PracticeRevenue({ journal, tz }) {
       </div>
       <Card eyebrow="Sales" title="By month">
         {series.length < 4
-          ? <div style={{ maxWidth: 520 }}><ColumnChart cats height={190} strong={C.success} soft="#8DBBA8" items={series.map((s) => ({ label: shortMonth(s.ym), detail: monthName(s.ym), value: s.total }))} fmt={money} ariaLabel="Sales by month" /></div>
-          : <AreaChart items={series.map((s) => ({ label: shortMonth(s.ym), detail: monthName(s.ym), value: s.total }))} fmt={money} ariaLabel="Sales by month" />}
-        <Help>Same totals as the old Transaction Journal: every sale line counts, no-charge lines are $0, and refunds subtract.</Help>
+          ? <div style={{ maxWidth: 520 }}><ColumnChart cats height={190} strong={C.success} soft="#8DBBA8" items={series.map((s) => ({ key: s.ym, label: shortMonth(s.ym), detail: monthName(s.ym), value: s.total }))} fmt={money} ariaLabel="Sales by month" onPick={(it) => pickMonth(it.key)} /></div>
+          : <AreaChart items={series.map((s) => ({ key: s.ym, label: shortMonth(s.ym), detail: monthName(s.ym), value: s.total }))} fmt={money} ariaLabel="Sales by month" onPick={(it) => pickMonth(it.key)} />}
+        <Help>Click a month to open its full report. Same totals as the old Transaction Journal: every sale line counts, no-charge lines are $0, and refunds subtract.</Help>
       </Card>
       <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))" }}>
-        <Card eyebrow="Where" title="By location"><RankBars rows={byLoc.map((r) => ({ name: r.key, value: r.revenue, note: `${r.lines} ${r.lines === 1 ? "sale" : "sales"}` }))} fmt={money} /></Card>
-        <Card eyebrow="How they pay" title="By payment method"><ColumnChart cats height={210} strong={C.success} soft="#8DBBA8" items={byPay.slice(0, 7).map((r) => ({ label: r.key, detail: `${r.key} · ${r.lines} ${r.lines === 1 ? "sale" : "sales"}`, value: r.revenue }))} fmt={money} ariaLabel="Collected by payment method" /></Card>
-        <Card eyebrow="What sells" title="Top products and services"><RankBars rows={byProd.map((r) => ({ name: r.key, value: r.revenue }))} fmt={money} /></Card>
+        <Card eyebrow="Where" title="By location"><RankBars rows={byLoc.map((r) => ({ name: r.key, value: r.revenue, note: `${r.lines} ${r.lines === 1 ? "sale" : "sales"}` }))} fmt={money} onPick={(r) => showSales(`${r.name}${year === "all" ? "" : " · " + year}`, (t) => (t.location || "Not recorded") === r.name, "loc:" + r.name)} activeName={drill && drill.id.startsWith("loc:") ? drill.id.slice(4) : null} /></Card>
+        <Card eyebrow="How they pay" title="By payment method"><ColumnChart cats height={210} strong={C.success} soft="#8DBBA8" items={byPay.slice(0, 7).map((r) => ({ key: r.key, label: r.key, detail: `${r.key} · ${r.lines} ${r.lines === 1 ? "sale" : "sales"}`, value: r.revenue }))} fmt={money} ariaLabel="Collected by payment method" onPick={(it) => showSales(`Paid by ${it.key}${year === "all" ? "" : " · " + year}`, (t) => (t.payment || "Not recorded") === it.key, "pay:" + it.key)} /></Card>
+        <Card eyebrow="What sells" title="Top products and services"><RankBars rows={byProd.map((r) => ({ name: r.key, value: r.revenue }))} fmt={money} onPick={(r) => showSales(`${r.name}${year === "all" ? "" : " · " + year}`, (t) => (t.productName || "Not recorded") === r.name, "prod:" + r.name)} activeName={drill && drill.id.startsWith("prod:") ? drill.id.slice(5) : null} /></Card>
       </div>
+      {drill && (() => {
+        const list = inYear.filter(drill.test).sort((a, b) => (a.date < b.date ? 1 : -1));
+        return (
+          <div id="sales-drill" style={{ scrollMarginTop: 80 }}>
+            <Card eyebrow="The sales behind it" title={drill.title} right={<Btn kind="ghost" onClick={() => setDrill(null)}>Close</Btn>}>
+              {list.length === 0 ? <Empty>No sales found.</Empty> : (
+                <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-xs text-left" style={{ color: C.inkSoft }}><th className="py-1.5 pr-3">Date</th><th className="pr-3">Customer</th><th className="pr-3">Product</th><th className="pr-3">Payment</th><th className="pr-3">Location</th><th className="text-right">Total</th></tr></thead>
+                  <tbody>{list.slice(0, 200).map((t) => <tr key={t.id} style={{ borderTop: `1px solid ${C.line}` }}><td className="py-1.5 pr-3 whitespace-nowrap">{t.date}</td><td className="pr-3">{t.customer}</td><td className="pr-3">{t.productName}{t.qty && Number(t.qty) !== 1 ? ` × ${t.qty}` : ""}</td><td className="pr-3">{t.payment}</td><td className="pr-3">{t.location}</td><td className="text-right" style={{ fontFamily: FONT_MONO }}>{money(revenueOf(t))}</td></tr>)}</tbody></table></div>
+              )}
+              <Help>{list.length} {list.length === 1 ? "sale" : "sales"}{list.length > 200 ? " (the 200 newest are shown)" : ""}. Total {money(list.reduce((n, t) => n + revenueOf(t), 0))}. Click it again, or Close, to hide this list.</Help>
+            </Card>
+          </div>
+        );
+      })()}
       <Card eyebrow="Day by day" title={monthName(ym)} right={<select value={ym} onChange={(e) => setYm(e.target.value)} className="text-sm px-2 py-1.5 rounded-md" style={{ border: `1px solid ${C.line}`, background: C.card }} aria-label="Month">{months.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}</select>}>
-        <DayCalendar weeks={weeks} />
-        <Help>What was sold each day. Darker means a busier day.</Help>
+        <DayCalendar weeks={weeks} onPick={(iso) => showSales(new Date(iso + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }), (t) => t.date === iso, "day:" + iso)} pickedDay={drill && drill.id.startsWith("day:") ? drill.id.slice(4) : null} />
+        <Help>What was sold each day. Darker means a busier day. Click a day to see every sale.</Help>
       </Card>
-      <YearGlance rows={yearRows} year={Number(tableYear)} prevTotal={prevYearTotal} todayYm={today.slice(0, 7)} />
-      <MonthReport title={monthName(ym)} total={reportTotal} collected={monthTx.reduce((n, t) => n + collectedOf(t), 0)} uncollected={monthTx.reduce((n, t) => n + uncollectedOf(t), 0)} byLoc={monthByLoc} report={report} onLines={exportLines} onSummary={exportReport} />
+      <YearGlance rows={yearRows} year={Number(tableYear)} prevTotal={prevYearTotal} todayYm={today.slice(0, 7)} selectedYm={ym} onPick={pickMonth} onQuarter={(q) => { const mm = [1, 2, 3].map((k) => `${tableYear}-${String(q * 3 + k).padStart(2, "0")}`); showSales(`Q${q + 1} ${tableYear}`, (t) => mm.some((m) => (t.date || "").startsWith(m)), "q:" + q); }} pickedQuarter={drill && drill.id.startsWith("q:") ? Number(drill.id.slice(2)) : null} />
+      <div id="month-report" style={{ scrollMarginTop: 80 }}><MonthReport title={monthName(ym)} total={reportTotal} collected={monthTx.reduce((n, t) => n + collectedOf(t), 0)} uncollected={monthTx.reduce((n, t) => n + uncollectedOf(t), 0)} byLoc={monthByLoc} report={report} onLines={exportLines} onSummary={exportReport} /></div>
     </>
   );
 }

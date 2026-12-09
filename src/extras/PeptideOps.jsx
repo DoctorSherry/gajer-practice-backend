@@ -374,7 +374,7 @@ export default function PeptideOps({ authFetch, tz, toast = () => {}, vendors = 
         <>
           {overview && (<>
           <div className="gp-grid-4">
-            <Kpi label="Orders that need attention" value={stats.flagged} hint="missing details, payment, or not yet ordered" tone={stats.flagged ? "warn" : "good"} />
+            <Kpi label="Orders that need attention" value={stats.flagged} hint="missing details, payment, or not yet ordered · click to open them" tone={stats.flagged ? "warn" : "good"} onClick={flagCounts.length ? () => { if (onOpenList) onOpenList(flagCounts[0][0]); else { setStatus(flagCounts[0][0]); setPage(0); } } : undefined} />
             <Kpi label="Started this week" value={stats.week} hint="in the last 7 days" />
             <Kpi label="Finished" value={orders.length ? `${Math.round((stats.done / orders.length) * 100)}%` : "—"} hint={`${stats.done} of ${orders.length} orders`} tone="good" />
           </div>

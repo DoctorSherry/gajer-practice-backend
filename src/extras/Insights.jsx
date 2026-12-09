@@ -5,7 +5,7 @@ import { Card, Kpi, Pill, Empty, PageHeader, Help, RingKpi, Chips } from "./ui";
 import PracticeRevenue from "./JournalInsights";
 import { AreaChart, ColumnChart, Ring, Initials } from "./charts";
 import {
-  monthlyRevenue, monthLabel, revenueByMethod, salesSummary, doctorStats, supplyStats, patientStats,
+  monthlyRevenue, monthDetail, paidLines, parseDate, monthLabel, revenueByMethod, salesSummary, doctorStats, supplyStats, patientStats,
   topPeptides, rangeStart, RANGES, prettyPeptide,
 } from "./ordersLogic";
 
@@ -40,6 +40,12 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient,
   const sales = useMemo(() => salesSummary(orders, tz), [orders, tz]);
   const months = useMemo(() => monthlyRevenue(orders), [orders]);
   const [range, setRange] = useState("all");
+  const [drill, setDrill] = useState(null); // { id, title, test }
+  const showPaid = (title, test, id) => { setDrill((d) => (d && d.id === id ? null : { id, title, test })); setTimeout(() => { const el = document.getElementById("paid-drill"); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, 80); };
+  const [pickedMonth, setPickedMonth] = useState(null); // index into `months`; null = latest month
+  const monthIdx = pickedMonth !== null && months[pickedMonth] ? pickedMonth : months.length - 1;
+  const mDetail = useMemo(() => (months[monthIdx] ? monthDetail(orders, months[monthIdx].start) : null), [orders, months, monthIdx]);
+  const pickSalesMonth = (i) => { setPickedMonth(i); setTimeout(() => { const el = document.getElementById("sales-month-detail"); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60); };
   const methods = useMemo(() => revenueByMethod(orders, rangeStart(range, tz)), [orders, tz, range]);
   const top = useMemo(() => topPeptides(orders, 8), [orders]);
   const docs = useMemo(() => doctorStats(orders), [orders]);
@@ -67,25 +73,68 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient,
       {orders.length > 0 && view === "sales" && (
         <>
           <div className="gp-grid-4">
-            <Kpi icon={Receipt} label="Paid this year" value={money(sales.yearRevenue)} hint="since January 1" />
-            <Kpi icon={Wallet} label="Paid, all time" value={money(sales.allTimeRevenue)} hint={`across ${plural(sales.paidVisits, "paid visit")}`} />
+            <Kpi icon={Receipt} label="Paid this year" value={money(sales.yearRevenue)} hint="since January 1 · click to see the lines" onClick={() => { const y = new Date().getFullYear(); showPaid(`Paid in ${y}`, (o) => { const d = parseDate(o.paymentDate); return d && d.getFullYear() === y; }, "k:year"); }} />
+            <Kpi icon={Wallet} label="Paid, all time" value={money(sales.allTimeRevenue)} hint={`across ${plural(sales.paidVisits, "paid visit")}`} onClick={() => showPaid("Everything ever paid", () => true, "k:all")} />
             <Kpi icon={CreditCard} label="Average visit" value={sales.avgVisit === null ? "—" : money(sales.avgVisit)} hint="what a paid visit is worth" />
-            <Kpi icon={CalendarDays} label="Paid today" value={money(sales.todayRevenue)} hint={plural(sales.todayLines, "line")} tone={sales.todayLines ? "good" : "ink"} />
+            <Kpi icon={CalendarDays} label="Paid today" value={money(sales.todayRevenue)} hint={plural(sales.todayLines, "line")} tone={sales.todayLines ? "good" : "ink"} onClick={() => { const n = new Date().toLocaleDateString("en-US", { timeZone: tz }); showPaid("Paid today", (o) => { const d = parseDate(o.paymentDate); return d && d.toLocaleDateString("en-US") === n; }, "k:today"); }} />
           </div>
           <Card eyebrow="Month by month" title="Money collected">
-            <Help>Each point is one calendar month. The dot on the right is the latest month.</Help>
-            <AreaChart items={months.map((b) => ({ label: monthLabel(b.start), detail: b.start.toLocaleDateString("en-US", { month: "long", year: "numeric" }), value: b.total }))} fmt={money} ariaLabel="Paid revenue by month" />
+            <Help>Each point is one calendar month. Click a month to see everything that was paid in it.</Help>
+            <AreaChart items={months.map((b, i) => ({ key: i, label: monthLabel(b.start), detail: b.start.toLocaleDateString("en-US", { month: "long", year: "numeric" }), value: b.total }))} fmt={money} ariaLabel="Paid revenue by month" onPick={(it) => pickSalesMonth(it.key)} />
+            <div className="flex gap-2 flex-wrap mt-3">
+              {months.map((b, i) => (
+                <button key={i} type="button" onClick={() => pickSalesMonth(i)} aria-pressed={i === monthIdx} className="px-3 py-1.5 rounded-lg text-sm font-medium" style={{ background: i === monthIdx ? C.forest : C.card, color: i === monthIdx ? "white" : C.ink, border: `1px solid ${i === monthIdx ? C.forest : C.line}` }}>
+                  {monthLabel(b.start)} <span style={{ fontFamily: FONT_MONO, opacity: 0.85 }}>{money(b.total)}</span>
+                </button>
+              ))}
+            </div>
           </Card>
+          {mDetail && months[monthIdx] && (
+            <div id="sales-month-detail" style={{ scrollMarginTop: 80 }}>
+              <Card eyebrow="Month report" title={months[monthIdx].start.toLocaleDateString("en-US", { month: "long", year: "numeric" })}>
+                <div className="flex gap-8 flex-wrap mb-4">
+                  <div><div className="text-xs" style={{ color: C.inkSoft }}>Collected</div><div style={{ fontFamily: FONT_MONO, fontSize: 26, fontWeight: 700, color: C.success }}>{money(mDetail.total)}</div></div>
+                  <div><div className="text-xs" style={{ color: C.inkSoft }}>Paid visits</div><div style={{ fontFamily: FONT_MONO, fontSize: 26, fontWeight: 700 }}>{mDetail.visits}</div></div>
+                  <div><div className="text-xs" style={{ color: C.inkSoft }}>Patients</div><div style={{ fontFamily: FONT_MONO, fontSize: 26, fontWeight: 700 }}>{mDetail.patients}</div></div>
+                  <div><div className="text-xs" style={{ color: C.inkSoft }}>Average visit</div><div style={{ fontFamily: FONT_MONO, fontSize: 26, fontWeight: 700 }}>{mDetail.avgVisit === null ? "—" : money(mDetail.avgVisit)}</div></div>
+                </div>
+                {mDetail.lines === 0 ? <Empty>Nothing was paid in this month.</Empty> : (
+                  <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
+                    <div className="rounded-xl p-4" style={{ background: C.card, border: `1px solid ${C.line}` }}>
+                      <div className="text-sm font-semibold mb-2">What was paid for</div>
+                      {mDetail.peptides.slice(0, 10).map((r) => <div key={r.key} className="flex justify-between gap-3 text-sm py-1.5" style={{ borderTop: `1px solid ${C.line}` }}><span className="truncate">{prettyPeptide(r.key)} <span className="text-xs" style={{ color: C.inkSoft }}>× {r.lines}</span></span><span style={{ fontFamily: FONT_MONO }}>{money(r.revenue)}</span></div>)}
+                    </div>
+                    <div className="rounded-xl p-4" style={{ background: C.card, border: `1px solid ${C.line}` }}>
+                      <div className="text-sm font-semibold mb-2">How patients paid</div>
+                      {mDetail.methods.map((r) => <div key={r.key} className="flex justify-between gap-3 text-sm py-1.5" style={{ borderTop: `1px solid ${C.line}` }}><span>{r.key} <span className="text-xs" style={{ color: C.inkSoft }}>× {r.lines}</span></span><span style={{ fontFamily: FONT_MONO }}>{money(r.revenue)}</span></div>)}
+                    </div>
+                  </div>
+                )}
+              </Card>
+            </div>
+          )}
           <div className="gp-grid-2">
             <Card eyebrow="Best sellers" title="Top peptides by paid revenue">
-              {top.length === 0 ? <Empty>No paid orders yet.</Empty> : <ColumnChart cats height={230} items={top.slice(0, 7).map((t) => ({ label: shortPeptide(t.peptide), detail: prettyPeptide(t.peptide), value: t.revenue }))} fmt={money} ariaLabel="Paid revenue by peptide" />}
+              {top.length === 0 ? <Empty>No paid orders yet.</Empty> : <ColumnChart cats height={230} items={top.slice(0, 7).map((t) => ({ key: t.peptide, full: t.peptide, label: shortPeptide(t.peptide), detail: prettyPeptide(t.peptide), value: t.revenue }))} fmt={money} ariaLabel="Paid revenue by peptide" onPick={(it) => showPaid(it.detail, (o) => o.peptide === it.full, "pep:" + it.full)} />}
             </Card>
             <Card eyebrow="How patients pay" title="By payment method">
               <div className="mb-3"><Chips options={RANGES} value={range} onChange={setRange} label="Date range" /></div>
-              {methods.length === 0 ? <Empty>No payments in this time.</Empty> : <ColumnChart cats height={198} strong={C.success} soft="#8DBBA8" items={methods.slice(0, 7).map((m) => ({ label: m.method, detail: `${m.method} · ${plural(m.lines, "item")}`, value: m.revenue }))} fmt={money} ariaLabel="Paid revenue by payment method" />}
+              {methods.length === 0 ? <Empty>No payments in this time.</Empty> : <ColumnChart cats height={198} strong={C.success} soft="#8DBBA8" items={methods.slice(0, 7).map((m) => ({ key: m.method, full: m.method, label: m.method, detail: `${m.method} · ${plural(m.lines, "item")}`, value: m.revenue }))} fmt={money} ariaLabel="Paid revenue by payment method" onPick={(it) => showPaid(`Paid by ${it.full}`, (o) => (o.collectionMethod || "Not recorded") === it.full, "m:" + it.full)} />}
               <Help>"Not recorded" means the payment was taken before methods were tracked.</Help>
             </Card>
           </div>
+          {drill && (() => {
+            const list = paidLines(orders).filter(drill.test).sort((a, b) => ((parseDate(b.paymentDate) || 0) - (parseDate(a.paymentDate) || 0)));
+            return (
+              <div id="paid-drill" style={{ scrollMarginTop: 80 }}>
+                <Card eyebrow="The paid lines behind it" title={drill.title} right={<button className="text-sm px-3 py-1.5 rounded-lg" style={{ border: `1px solid ${C.line}`, background: C.card }} onClick={() => setDrill(null)}>Close</button>}>
+                  <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-xs text-left" style={{ color: C.inkSoft }}><th className="py-1.5 pr-3">Paid on</th><th className="pr-3">Patient</th><th className="pr-3">Peptide</th><th className="pr-3">How paid</th><th className="text-right">Amount</th></tr></thead>
+                    <tbody>{list.slice(0, 200).map((o, i) => <tr key={i} style={{ borderTop: `1px solid ${C.line}` }}><td className="py-1.5 pr-3 whitespace-nowrap">{o.paymentDate}</td><td className="pr-3"><button className="hover:underline" onClick={() => onOpenPatient && onOpenPatient(o.patient)}>{o.patient}</button></td><td className="pr-3">{prettyPeptide(o.peptide)}</td><td className="pr-3">{o.collectionMethod || "Not recorded"}</td><td className="text-right" style={{ fontFamily: FONT_MONO }}>{money(Number(o.patientPrice) || 0)}</td></tr>)}</tbody></table></div>
+                  <Help>{plural(list.length, "paid line")}, {money(list.reduce((n, o) => n + (Number(o.patientPrice) || 0), 0))} in total. Click a patient's name to open them.</Help>
+                </Card>
+              </div>
+            );
+          })()}
         </>
       )}
 

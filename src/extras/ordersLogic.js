@@ -164,6 +164,7 @@ export function patientSummary(orders, patientId) {
 /* ---------- Insights helpers (everything below is computed from the Orders rows) ---------- */
 
 const sumPrice = (rows) => rows.reduce((n, o) => n + (Number(o.patientPrice) || 0), 0);
+export const paidLines = (orders) => orders.filter((o) => isPurchase(o) && isRevenue(o));
 const paidPurchases = (orders) => orders.filter((o) => isPurchase(o) && isRevenue(o));
 export const monthLabel = (d) => d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
 
@@ -184,6 +185,21 @@ export function monthlyRevenue(orders) {
     if (b) { b.total += Number(o.patientPrice) || 0; b.visits.add(o.visitId); }
   });
   return out.map((b) => ({ ...b, visits: b.visits.size }));
+}
+
+/** Everything paid in one calendar month (start = first day of that month): totals, best peptides and how patients paid. */
+export function monthDetail(orders, start) {
+  const rows = paidPurchases(orders).filter((o) => { const d = parseDate(o.paymentDate); return d && d.getFullYear() === start.getFullYear() && d.getMonth() === start.getMonth(); });
+  const sum = (list) => list.reduce((n, o) => n + (Number(o.patientPrice) || 0), 0);
+  const group = (keyOf) => {
+    const map = new Map();
+    rows.forEach((o) => { const k = keyOf(o); if (!map.has(k)) map.set(k, { key: k, revenue: 0, lines: 0 }); const r = map.get(k); r.revenue += Number(o.patientPrice) || 0; r.lines += 1; });
+    return [...map.values()].sort((a, b) => b.revenue - a.revenue);
+  };
+  const visits = new Set(rows.map((o) => o.visitId));
+  const patients = new Set(rows.map((o) => o.patient));
+  const total = sum(rows);
+  return { total, lines: rows.length, visits: visits.size, patients: patients.size, avgVisit: visits.size ? total / visits.size : null, peptides: group((o) => o.peptide), methods: group((o) => o.collectionMethod || "Not recorded") };
 }
 
 /** Paid revenue grouped by how the patient paid (labels come straight from the sheet). */
