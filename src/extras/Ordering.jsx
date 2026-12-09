@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Loader2, RefreshCw, Package, Truck, Clock, PackageCheck } from "lucide-react";
 import { C, FONT_MONO, money } from "../theme";
-import { Card, Pill, Empty, Btn, SearchBox, Strip, PageHeader } from "./ui";
+import { Card, Pill, Empty, Btn, SearchBox, Strip, PageHeader, Pager, PAGE_SIZE } from "./ui";
 import { bySupply, shoppingList, awaitingInstructions, parseDate, todayIn, daysBetween, supplyStats } from "./ordersLogic";
 
 const VIEWS = [
@@ -27,6 +27,7 @@ export default function Ordering({ orders, loading, error, onReload, config, onU
   const [picked, setPicked] = useState({});
   const [batch, setBatch] = useState({ supplierOrderNo: "", expectedArrival: "" });
   const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState(0);
 
   const counts = useMemo(() => Object.fromEntries(VIEWS.map(([k]) => [k, bySupply(orders, k).length])), [orders]);
   const q = query.trim().toLowerCase();
@@ -63,12 +64,12 @@ export default function Ordering({ orders, loading, error, onReload, config, onU
       <Card
         eyebrow="Work list"
         title="Orders by stage"
-        right={<div className="flex items-center gap-2"><SearchBox value={query} onChange={setQuery} placeholder="Patient, peptide, order # or tracking…" /><Btn kind="ghost" onClick={onReload} title="Refresh"><RefreshCw size={12} /></Btn></div>}
+        right={<div className="flex items-center gap-2"><SearchBox value={query} onChange={(v) => { setQuery(v); setPage(0); }} placeholder="Patient, peptide, order # or tracking…" /><Btn kind="ghost" onClick={onReload} title="Refresh"><RefreshCw size={12} /></Btn></div>}
       >
         {error && <div className="text-sm mb-3" style={{ color: C.clay }}>{error}</div>}
         <div className="flex gap-1 mb-3 flex-wrap">
           {VIEWS.map(([k, label]) => (
-            <button key={k} onClick={() => { setView(k); setPicked({}); }} className="text-sm px-3 py-1.5 rounded-lg font-medium"
+            <button key={k} onClick={() => { setView(k); setPicked({}); setPage(0); }} className="text-sm px-3 py-1.5 rounded-lg font-medium"
               style={{ background: view === k ? C.teal : C.tealSoft, color: view === k ? "white" : C.tealDark }}>
               {label} <span className="ml-1 text-xs opacity-80">{counts[k]}</span>
             </button>
@@ -89,9 +90,8 @@ export default function Ordering({ orders, loading, error, onReload, config, onU
         {loading && orders.length === 0 && <div className="flex items-center gap-2 text-sm" style={{ color: C.inkSoft }}><Loader2 size={14} className="tgp-spin" /> Loading…</div>}
         {!loading && rows.length === 0 && <Empty>{q ? "No match." : view === "To order" ? "Nothing to order — paid peptides appear here." : `Nothing ${view.toLowerCase()}.`}</Empty>}
 
-        {rows.length > 60 && <div className="text-xs mb-2" style={{ color: C.inkSoft }}>Showing the newest 60 of {rows.length} — use search to find older ones.</div>}
         <div className="flex flex-col gap-2">
-          {rows.slice(0, 60).map((o) => {
+          {rows.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE).map((o) => {
             const late = o.supplyStatus === "Late";
             const due = parseDate(o.expectedArrival);
             return (
@@ -141,6 +141,7 @@ export default function Ordering({ orders, loading, error, onReload, config, onU
             );
           })}
         </div>
+        <Pager page={page} total={rows.length} onPage={setPage} />
       </Card>
 
       {view === "To order" && list.length > 0 && (

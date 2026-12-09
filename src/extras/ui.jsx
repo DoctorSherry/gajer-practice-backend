@@ -148,3 +148,23 @@ export function Chips({ options, value, onChange, label }) {
     </div>
   );
 }
+
+
+export const PAGE_SIZE = 25;
+/** Previous / Next controls for long lists. Shows nothing when everything fits on one page. */
+export function Pager({ page, total, onPage, size = PAGE_SIZE }) {
+  if (total <= size) return null;
+  const pages = Math.ceil(total / size);
+  const from = page * size + 1, to = Math.min(total, page * size + size);
+  const btn = (disabled) => ({ border: `1px solid ${C.line}`, color: C.tealDark, background: "transparent", opacity: disabled ? 0.4 : 1, cursor: disabled ? "default" : "pointer" });
+  return (
+    <div className="mt-3 flex items-center justify-between gap-2 flex-wrap text-xs" style={{ color: C.inkSoft }}>
+      <span>Showing {from}–{to} of {total}</span>
+      <span className="flex items-center gap-2">
+        <button type="button" disabled={page === 0} onClick={() => onPage(page - 1)} className="px-3 py-1.5 rounded-md" style={btn(page === 0)}>Previous</button>
+        <span>Page {page + 1} of {pages}</span>
+        <button type="button" disabled={page >= pages - 1} onClick={() => onPage(page + 1)} className="px-3 py-1.5 rounded-md" style={btn(page >= pages - 1)}>Next</button>
+      </span>
+    </div>
+  );
+}
