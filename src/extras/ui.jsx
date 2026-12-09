@@ -150,7 +150,7 @@ export function Chips({ options, value, onChange, label }) {
 }
 
 
-export const PAGE_SIZE = 25;
+export const PAGE_SIZE = 20;
 /** Previous / Next controls for long lists. Shows nothing when everything fits on one page. */
 export function Pager({ page, total, onPage, size = PAGE_SIZE }) {
   if (total <= size) return null;

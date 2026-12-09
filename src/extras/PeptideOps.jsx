@@ -16,7 +16,7 @@ const tone = (s) => (s === "Completed" ? "green" : FLAGGED.includes(s) ? "amber"
 const dateOf = (s) => { const m = String(s).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? new Date(+m[3], +m[1] - 1, +m[2]) : null; };
 
 
-const PAGE = 25;
+const PAGE = 20;
 const STATUS_COLOR = { "Missing Dosage": "#A9781F", "Missing Payment": "#B5715C", "Missing PT Information": "#5F7F8F", "Not Yet Ordered": "#D9B45A" };
 const OTHER_COLOR = "#BDB5A6";
 const RANGES = [["month", "This month"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["all", "All time"]];
@@ -31,6 +31,7 @@ const MODE_RULES = [
   ["Valor", (s) => s.includes("valor")],
   ["Invoice", (s) => s.includes("invoice")],
 ];
+const SHORT = { "Not recorded": "Not noted", "RepeatMD / gift card": "Gift card", "Membership": "Member", "Stripe / Acuity": "Acuity", "Comp'd (no charge)": "Comp'd" };
 const payMode = (raw) => {
   const s = String(raw || "").toLowerCase().replace(/\s+/g, " ").trim();
   for (const [name, test] of MODE_RULES) if (test(s)) return name;
@@ -169,7 +170,7 @@ export default function PeptideOps({ authFetch }) {
               </div>
               {pay.rows.length === 0 ? <Empty>No orders in this time.</Empty> : (
                 <>
-                  <ColumnChart cats height={198} strong={C.success} soft="#8DBBA8" items={pay.rows.slice(0, 7).map((r) => ({ label: r.mode, detail: `${r.mode} · ${r.orders} ${r.orders === 1 ? "order" : "orders"}`, value: r.amount }))} fmt={money} ariaLabel="Quoted amount by payment mode" />
+                  <ColumnChart cats height={198} strong={C.success} soft="#8DBBA8" items={pay.rows.slice(0, 7).map((r) => ({ label: SHORT[r.mode] || r.mode, detail: `${r.mode} · ${r.orders} ${r.orders === 1 ? "order" : "orders"}`, value: r.amount }))} fmt={money} ariaLabel="Quoted amount by payment mode" />
                   <div className="text-xs mt-2" style={{ color: C.inkSoft }}>{money(pay.total)} quoted across {pay.n} {pay.n === 1 ? "order" : "orders"}{pay.top ? ` · most used: ${pay.top.mode}` : ""}{pay.missing ? ` · ${pay.missing} with no payment method written down` : ""}</div>
                 </>
               )}
@@ -203,7 +204,7 @@ export default function PeptideOps({ authFetch }) {
                       <td className="py-2.5 pr-3 whitespace-nowrap"><Pill tone={tone(o.status)}>{PLAIN[o.status] || o.status || "—"}</Pill></td>
                       <td className="py-2.5 pr-3 whitespace-nowrap">{o.dateInitialized || "—"}</td>
                       <td className="py-2.5 pr-3 whitespace-nowrap">{ownerName(o.owner)}</td>
-                      <td className="py-2.5 pr-3">{o.ptName || "—"}</td>
+                      <td className="py-2.5 pr-3">{(() => { const m = String(o.ptName || "").match(/^(\d{1,2}-\d{1,2}-\d{4})\s+(.*)$/); return m ? <><div>{m[2]}</div><div className="text-xs" style={{ color: C.inkSoft }}>Born {m[1]}</div></> : (o.ptName || "—"); })()}</td>
                       <td className="py-2.5 pr-3" style={{ minWidth: 220 }}>{o.peptide || "—"}</td>
                       <td className="py-2.5 pr-3 text-right whitespace-nowrap" style={{ fontFamily: FONT_MONO }}>{o.quote || "—"}</td>
                       <td className="py-2.5 pr-3 whitespace-nowrap">{o.payment || "—"}</td>

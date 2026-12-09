@@ -19,6 +19,14 @@ const VIEWS = [
   ["patients", "Patients & memberships", Users, "Who your best patients are and which shipping plans need attention."],
 ];
 
+/** "GLOW (BPC-157/TB-500/GHK-Cu) \ Pen \ 70mg" -> "GLOW 70mg": short enough to read under a bar. The full name shows on hover. */
+function shortPeptide(full) {
+  const parts = String(full || "").split("\\").map((p) => p.trim());
+  const name = (parts[0] || "").replace(/\s*\(.*?\)\s*/g, " ").trim();
+  const strength = parts.find((p, i) => i > 0 && /\d\s*(mg|mcg|iu|ml)/i.test(p)) || "";
+  return `${name} ${strength.split(",")[0].replace(/\s+/g, "")}`.trim() || String(full || "");
+}
+
 export default function Insights({ orders, config, loading, onGo, onOpenPatient }) {
   const [view, setView] = useState("sales");
   const s = config?.settings || {};
@@ -63,7 +71,7 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient 
           </Card>
           <div className="gp-grid-2">
             <Card eyebrow="Best sellers" title="Top peptides by paid revenue">
-              {top.length === 0 ? <Empty>No paid orders yet.</Empty> : <ColumnChart cats height={230} items={top.slice(0, 7).map((t) => ({ label: t.peptide, detail: t.peptide, value: t.revenue }))} fmt={money} ariaLabel="Paid revenue by peptide" />}
+              {top.length === 0 ? <Empty>No paid orders yet.</Empty> : <ColumnChart cats height={230} items={top.slice(0, 7).map((t) => ({ label: shortPeptide(t.peptide), detail: t.peptide, value: t.revenue }))} fmt={money} ariaLabel="Paid revenue by peptide" />}
             </Card>
             <Card eyebrow="How patients pay" title="By payment method">
               <div className="mb-3"><Chips options={RANGES} value={range} onChange={setRange} label="Date range" /></div>
