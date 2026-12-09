@@ -15,10 +15,11 @@ import {
   Search, User, Plus, X, Printer, History as HistoryIcon, Upload,
   ChevronRight, TrendingDown, TrendingUp, Save, Trash2, AlertCircle,
   FlaskConical, CheckCircle2, RotateCcw, Loader2,
-  Home as HomeIcon, ClipboardList, BarChart3, CreditCard, Package, ListChecks, Download, ShieldCheck, LogOut, Inbox, Bell, BookOpen
+  Home as HomeIcon, ClipboardList, BarChart3, CreditCard, Package, ListChecks, Download, ShieldCheck, LogOut, Inbox, Bell, BookOpen, Users,
+  ChevronDown,
 } from "lucide-react";
 
-const ORDERS_VIEWS = ["orders", "ordering", "peptideops"];
+const ORDERS_VIEWS = ["ordersoverview", "orders", "peptideops", "ordering", "orderreports"];
 const TAB_ICONS = { home: HomeIcon, search: Search, plan: ClipboardList, customblend: FlaskConical, history: HistoryIcon, insights: BarChart3, frontdesk: CreditCard, ordering: Package, orders: ListChecks, journal: BookOpen, peptideops: Inbox, import: Upload, export: Download, admin: ShieldCheck };
 
 /* ---------------------------------------------------------------
@@ -682,6 +683,7 @@ export default function GajerPeptideApp() {
   const refreshWaiters = React.useRef([]);
   const [patientIdError, setPatientIdError] = useState("");
   const [activeTab, setActiveTab] = useState("home");
+  const [peptideStatus, setPeptideStatus] = useState("all");
   const [allOrders, setAllOrders] = useState([]);
   const [journal, setJournal] = useState(null);
   const [journalLoading, setJournalLoading] = useState(false);
@@ -1185,7 +1187,7 @@ export default function GajerPeptideApp() {
     if (idToken) loadOrders();
   }, [idToken]);
   useEffect(() => {
-    if (["orders", "frontdesk", "ordering", "home", "insights"].includes(activeTab) && idToken) loadOrders();
+    if (["orders", "ordersoverview", "orderreports", "frontdesk", "ordering", "home", "insights"].includes(activeTab) && idToken) loadOrders();
   }, [activeTab, idToken]);
 
   /* ---------- backend: the sales journal (Master Journal Data sheet + Dr. Gajer's live price list) ---------- */
@@ -1824,8 +1826,6 @@ export default function GajerPeptideApp() {
     return peptideDatabase.filter((p) => !blendComponents.some((c) => c.key === p.key) && (!q || p.displayName.toLowerCase().includes(q)));
   }, [peptideDatabase, blendComponents, blendComponentQuery]);
 
-  const unmatchedProtocolOnly = peptideDatabase.filter((p) => p.protocol && p.vendors.length === 0);
-  const unmatchedVendorOnly = peptideDatabase.filter((p) => !p.protocol && p.vendors.length > 0);
 
   const filteredList = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -1936,7 +1936,7 @@ export default function GajerPeptideApp() {
             <button
               onClick={() => {
                 setPatientMode((v) => !v);
-                if (!patientMode && (["import", "history", "home", "insights", "frontdesk", "ordering", "orders", "journal", "peptideops", "admin"].includes(activeTab))) setActiveTab("search");
+                if (!patientMode && (["import", "history", "home", "insights", "frontdesk", "ordering", "orders", "ordersoverview", "orderreports", "journal", "peptideops", "admin"].includes(activeTab))) setActiveTab("search");
               }}
               title=""
               style={{ position: "relative", background: "none", border: "none", padding: 0, cursor: "pointer", lineHeight: 0 }}
@@ -1974,7 +1974,7 @@ export default function GajerPeptideApp() {
             <React.Fragment key={key}>
             {key === "import" && <div className="gp-nav-sep" aria-hidden="true" />}
             <button
-              onClick={() => setActiveTab(key)}
+              onClick={() => setActiveTab(key === "orders" && !ORDERS_VIEWS.includes(activeTab) ? "ordersoverview" : key === "orders" ? activeTab : key)}
               className={`gp-navbtn${(key === "orders" ? ORDERS_VIEWS.includes(activeTab) : activeTab === key) ? " is-active" : ""}`}
               aria-current={(key === "orders" ? ORDERS_VIEWS.includes(activeTab) : activeTab === key) ? "page" : undefined}
             >
@@ -2029,11 +2029,6 @@ export default function GajerPeptideApp() {
         {catalogError && (
           <div className="print-hide flex items-center gap-2 mb-4 px-3 py-2 rounded-lg text-sm" style={{ background: C.claySoft, color: C.clay }}>
             <AlertCircle size={15} /> {isAdmin ? `Couldn't load the price list (${catalogError}). Quotes are paused until it loads.` : "Couldn't load the price list right now, so quotes are paused. Please tell your admin."}
-          </div>
-        )}
-        {!authProfile && (
-          <div className="print-hide flex items-center gap-2 mb-4 px-3 py-2 rounded-lg text-sm" style={{ background: C.tealSoft, color: C.tealDark }}>
-            Sign in with your @thegajerpractice.com Google account (top right) to load the real vendor catalog and save patient records.
           </div>
         )}
 
@@ -2156,15 +2151,16 @@ export default function GajerPeptideApp() {
             {!patientMode && patientIndex.length > 0 && (
               <button
                 onClick={() => setShowPatientListPanel((v) => !v)}
-                className="text-xs underline"
-                style={{ color: C.teal }}
+                className="flex items-center gap-2 text-sm px-4 py-2 rounded-lg font-semibold whitespace-nowrap"
+                style={{ background: C.teal, color: "white", border: `1px solid ${C.teal}`, boxShadow: "0 2px 6px rgba(30,27,23,0.18)" }}
+                aria-expanded={showPatientListPanel}
               >
-                {patientIndex.length} patient{patientIndex.length === 1 ? "" : "s"} on file — view all
+                <Users size={15} /> {patientIndex.length} patient{patientIndex.length === 1 ? "" : "s"} on file — view all <ChevronDown size={14} style={{ transform: showPatientListPanel ? "rotate(180deg)" : "none" }} />
               </button>
             )}
             {!patientMode && showPatientListPanel && (
               <div
-                className="absolute right-0 top-6 w-72 rounded-lg overflow-hidden z-20"
+                className="absolute right-0 top-11 w-72 rounded-lg overflow-hidden z-20"
                 style={{ background: C.card, border: `1px solid ${C.line}`, boxShadow: "0 6px 20px rgba(30,27,23,0.15)" }}
               >
                 <div className="p-2" style={{ borderBottom: `1px solid ${C.line}` }}>
@@ -2238,19 +2234,23 @@ export default function GajerPeptideApp() {
         )}
         {ORDERS_VIEWS.includes(activeTab) && !patientMode && (
           <div className="mb-3 flex items-center gap-3 flex-wrap tgp-tab-content">
-            <Chips label="Orders view" value={activeTab} onChange={setActiveTab} options={[["orders", "Patient orders"], ["ordering", "Supplier ordering"], ["peptideops", "Peptide Ops"]]} />
+            <Chips label="Orders view" value={activeTab} onChange={(v) => { if (v === "peptideops") setPeptideStatus("all"); setActiveTab(v); }} options={[["ordersoverview", "Overview"], ["orders", "Patient orders"], ["peptideops", "Peptide orders"], ["ordering", "Supplier ordering"], ...(restricted ? [] : [["orderreports", "Reports"]])]} />
             {orderingCount > 0 && activeTab !== "ordering" && (
-              <button type="button" className="text-xs underline" style={{ color: C.clay }} onClick={() => setActiveTab("ordering")}>{orderingCount} to order or late</button>
+              <button type="button" className="text-xs font-medium px-2.5 py-1 rounded-full" style={{ color: C.clay, border: `1px solid ${C.clay}`, background: C.card }} onClick={() => setActiveTab("ordering")}>{orderingCount} to order or late</button>
             )}
           </div>
         )}
-        {activeTab === "peptideops" && !patientMode && <PeptideOps authFetch={authFetch} vendors={rawVendors} tz={appConfig ? appConfig.settings.timezone : undefined} toast={showToast} />}
+        {activeTab === "ordersoverview" && !patientMode && <PeptideOps mode="overview" authFetch={authFetch} vendors={rawVendors} tz={appConfig ? appConfig.settings.timezone : undefined} toast={showToast} onOpenList={(st) => { setPeptideStatus(st); setActiveTab("peptideops"); }} />}
+        {activeTab === "peptideops" && !patientMode && <PeptideOps key={peptideStatus} mode="list" initialStatus={peptideStatus} authFetch={authFetch} vendors={rawVendors} tz={appConfig ? appConfig.settings.timezone : undefined} toast={showToast} />}
+        {activeTab === "orderreports" && !patientMode && !restricted && (
+          <Insights views={["doctors", "supply"]} eyebrow="Orders" orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} authFetch={authFetch} />
+        )}
 
         {activeTab === "admin" && isAdmin && (
           <Admin skipped={catalogSkipped} pensError={catalogIssues.pensError} strikerError={catalogIssues.strikerError} warnings={(appConfig && appConfig.warnings) || []} configError={configError} catalogError={catalogError} loading={catalogLoading} onRecheck={() => { loadCatalog(); setConfigNonce((n) => n + 1); }} />
         )}
         {activeTab === "insights" && !patientMode && !restricted && (
-          <Insights orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} authFetch={authFetch} journal={journal} journalError={journalError} />
+          <Insights views={["revenue", "sales", "patients"]} orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} authFetch={authFetch} journal={journal} journalError={journalError} />
         )}
         {activeTab === "journal" && !patientMode && (
           <Journal journal={journal} loading={journalLoading} error={journalError} onReload={loadJournal} mutate={mutateJournal} authFetch={authFetch} tz={appConfig ? appConfig.settings.timezone : undefined} role={appConfig ? appConfig.journalRole : "full"} toast={showToast} />
@@ -2547,7 +2547,7 @@ export default function GajerPeptideApp() {
                               style={{ border: `1px solid ${C.line}`, fontFamily: FONT_MONO }}
                             />
                             {useFlat && (
-                              <button onClick={() => { setUseFlat(false); setFlatOverride(null); }} className="text-xs underline" style={{ color: C.inkSoft }}>
+                              <button onClick={() => { setUseFlat(false); setFlatOverride(null); }} className="text-xs font-medium px-2.5 py-1 rounded-md" style={{ color: C.tealDark, border: `1px solid ${C.line}`, background: C.card }}>
                                 Reset to standard pricing
                               </button>
                             )}
@@ -2932,7 +2932,7 @@ export default function GajerPeptideApp() {
                             style={{ border: `1px solid ${C.line}`, fontFamily: FONT_MONO }}
                           />
                           {blendUseFlat && (
-                            <button onClick={() => { setBlendUseFlat(false); setBlendFlatOverride(null); }} className="text-xs underline" style={{ color: C.inkSoft }}>
+                            <button onClick={() => { setBlendUseFlat(false); setBlendFlatOverride(null); }} className="text-xs font-medium px-2.5 py-1 rounded-md" style={{ color: C.tealDark, border: `1px solid ${C.line}`, background: C.card }}>
                               Reset to standard pricing
                             </button>
                           )}
@@ -3385,22 +3385,6 @@ export default function GajerPeptideApp() {
                 { label: "Protocols", value: rawProtocols.length, hint: "with a standard dose" },
               ]} />
             </div>
-
-            {(unmatchedProtocolOnly.length > 0 || unmatchedVendorOnly.length > 0) && (
-              <div className="rounded-xl p-4" style={{ background: C.claySoft, border: `1px solid ${C.line}` }}>
-                <SectionTitle eyebrow="Gaps found" title="Unmatched entries" />
-                {unmatchedProtocolOnly.length > 0 && (
-                  <div className="mb-2 text-sm" style={{ color: C.clay }}>
-                    <strong>{unmatchedProtocolOnly.length}</strong> peptide{unmatchedProtocolOnly.length === 1 ? "" : "s"} have a protocol but no matching vendor listing: {unmatchedProtocolOnly.map((p) => p.displayName).join(", ")}
-                  </div>
-                )}
-                {unmatchedVendorOnly.length > 0 && (
-                  <div className="text-sm" style={{ color: C.clay }}>
-                    <strong>{unmatchedVendorOnly.length}</strong> vendor item{unmatchedVendorOnly.length === 1 ? "" : "s"} have pricing but no matching protocol: {unmatchedVendorOnly.map((p) => p.displayName).join(", ")}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         )}
 
