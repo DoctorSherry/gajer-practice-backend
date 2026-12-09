@@ -7,7 +7,7 @@ import Ordering from "./extras/Ordering";
 import AssistantChat from "./extras/AssistantChat";
 import Admin from "./extras/Admin";
 import PeptideOps from "./extras/PeptideOps";
-import { Strip } from "./extras/ui";
+import { Strip, Chips, Pager, PAGE_SIZE } from "./extras/ui";
 import { pendingPayments, bySupply } from "./extras/ordersLogic";
 import { C, FONT_DISPLAY, FONT_ACCENT, FONT_BODY, FONT_MONO, money } from "./theme";
 import {
@@ -17,6 +17,7 @@ import {
   Home as HomeIcon, ClipboardList, BarChart3, CreditCard, Package, ListChecks, Download, ShieldCheck, LogOut, Inbox, Bell
 } from "lucide-react";
 
+const ORDERS_VIEWS = ["orders", "ordering", "peptideops"];
 const TAB_ICONS = { home: HomeIcon, search: Search, plan: ClipboardList, customblend: FlaskConical, history: HistoryIcon, insights: BarChart3, frontdesk: CreditCard, ordering: Package, orders: ListChecks, peptideops: Inbox, import: Upload, export: Download, admin: ShieldCheck };
 
 /* ---------------------------------------------------------------
@@ -735,6 +736,7 @@ export default function GajerPeptideApp() {
   const [ordersSavingId, setOrdersSavingId] = useState(null);
   const [ordersFilter, setOrdersFilter] = useState("all"); // all | Consultation Only | Missing Payment | Not Yet Ordered | Awaiting Instructions | Completed
   const [ordersExpandedId, setOrdersExpandedId] = useState(null);
+  const [ordersPage, setOrdersPage] = useState(0);
   const [ordersSortMode, setOrdersSortMode] = useState("status"); // "status" | "shipmentDue"
   const [showFinishedMemberships, setShowFinishedMemberships] = useState(false);
   const [patientMode, setPatientMode] = useState(false);
@@ -1374,6 +1376,20 @@ export default function GajerPeptideApp() {
   );
   const orderingCount = useMemo(() => bySupply(allOrders, "To order").length + bySupply(allOrders, "Late").length, [allOrders]);
 
+  const ordersList = useMemo(() => allOrders
+    .filter((o) => ordersFilter === "all" || o.status === ordersFilter)
+    .filter((o) => showFinishedMemberships || !isFinishedMembership(o))
+    .slice()
+    .sort((a, b) => {
+      if (ordersSortMode !== "shipmentDue") return 0; // keep existing newest-first order from the API
+      const rank = { "Overdue": 0, "Due Today": 1, "Due Soon": 2, "Scheduled": 3, "Paused": 4, "Membership Complete": 5 };
+      const ra = a.shipmentStatus ? (rank[a.shipmentStatus] ?? 4) : 4;
+      const rb = b.shipmentStatus ? (rank[b.shipmentStatus] ?? 4) : 4;
+      if (ra !== rb) return ra - rb;
+      return new Date(a.nextShipDue || 0) - new Date(b.nextShipDue || 0);
+    }), [allOrders, ordersFilter, showFinishedMemberships, ordersSortMode]);
+  useEffect(() => { setOrdersPage(0); }, [ordersFilter, showFinishedMemberships, ordersSortMode]);
+
   const saveRecord = useCallback(
     async (record) => {
       if (!activePatientId) return false;
@@ -1982,9 +1998,7 @@ export default function GajerPeptideApp() {
             ["history", "Patient History"],
             ["insights", "Insights"],
             ["frontdesk", "Front Desk"],
-            ["ordering", "Ordering"],
-            ["orders", "All Orders"],
-            ["peptideops", "Peptide Ops orders"],
+            ["orders", "Orders"],
             ["import", "Import Data"],
             ["export", "Export"],
             ["admin", "Admin"],
@@ -1996,8 +2010,8 @@ export default function GajerPeptideApp() {
             {key === "import" && <div className="gp-nav-sep" aria-hidden="true" />}
             <button
               onClick={() => setActiveTab(key)}
-              className={`gp-navbtn${activeTab === key ? " is-active" : ""}`}
-              aria-current={activeTab === key ? "page" : undefined}
+              className={`gp-navbtn${(key === "orders" ? ORDERS_VIEWS.includes(activeTab) : activeTab === key) ? " is-active" : ""}`}
+              aria-current={(key === "orders" ? ORDERS_VIEWS.includes(activeTab) : activeTab === key) ? "page" : undefined}
             >
               {(() => { const Icon = TAB_ICONS[key]; return Icon ? <Icon size={17} /> : null; })()}
               <span>{label}</span>
@@ -2007,7 +2021,7 @@ export default function GajerPeptideApp() {
               {key === "frontdesk" && frontDeskCount > 0 && (
                 <span className="gp-badge gp-badge-clay">{frontDeskCount}</span>
               )}
-              {key === "ordering" && orderingCount > 0 && (
+              {key === "orders" && orderingCount > 0 && (
                 <span className="gp-badge gp-badge-gold">{orderingCount}</span>
               )}
               {key === "plan" && planCart.length > 0 && (
@@ -2255,6 +2269,14 @@ export default function GajerPeptideApp() {
         {/* ===================== HOME / FRONT DESK / ORDERING ===================== */}
         {activeTab === "home" && !patientMode && (
           <HomeDashboard orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} userName={authProfile ? authProfile.name : ""} />
+        )}
+        {ORDERS_VIEWS.includes(activeTab) && !patientMode && (
+          <div className="mb-3 flex items-center gap-3 flex-wrap tgp-tab-content">
+            <Chips label="Orders view" value={activeTab} onChange={setActiveTab} options={[["orders", "Patient orders"], ["ordering", "Supplier ordering"], ["peptideops", "Peptide Ops"]]} />
+            {orderingCount > 0 && activeTab !== "ordering" && (
+              <button type="button" className="text-xs underline" style={{ color: C.clay }} onClick={() => setActiveTab("ordering")}>{orderingCount} to order or late</button>
+            )}
+          </div>
         )}
         {activeTab === "peptideops" && !patientMode && <PeptideOps authFetch={authFetch} />}
 
@@ -3196,18 +3218,8 @@ export default function GajerPeptideApp() {
                     </tr>
                   </thead>
                   <tbody>
-                    {allOrders
-                      .filter((o) => ordersFilter === "all" || o.status === ordersFilter)
-                      .filter((o) => showFinishedMemberships || !isFinishedMembership(o))
-                      .slice()
-                      .sort((a, b) => {
-                        if (ordersSortMode !== "shipmentDue") return 0; // keep existing newest-first order from the API
-                        const rank = { "Overdue": 0, "Due Today": 1, "Due Soon": 2, "Scheduled": 3, "Paused": 4, "Membership Complete": 5 };
-                        const ra = a.shipmentStatus ? (rank[a.shipmentStatus] ?? 4) : 4;
-                        const rb = b.shipmentStatus ? (rank[b.shipmentStatus] ?? 4) : 4;
-                        if (ra !== rb) return ra - rb;
-                        return new Date(a.nextShipDue || 0) - new Date(b.nextShipDue || 0);
-                      })
+                    {ordersList
+                      .slice(ordersPage * PAGE_SIZE, ordersPage * PAGE_SIZE + PAGE_SIZE)
                       .map((o) => {
                         const saving = ordersSavingId === o.lineId;
                         const expanded = ordersExpandedId === o.lineId;
@@ -3379,6 +3391,7 @@ export default function GajerPeptideApp() {
                       })}
                   </tbody>
                 </table>
+                <Pager page={ordersPage} total={ordersList.length} onPage={setOrdersPage} />
                 {allOrders.length === 0 && <div className="text-sm text-center py-8" style={{ color: C.inkSoft }}>No orders yet.</div>}
               </div>
             )}
