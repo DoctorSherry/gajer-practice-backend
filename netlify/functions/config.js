@@ -58,7 +58,9 @@ exports.handler = async (event) => {
 
     // Who counts as an admin comes from the Settings tab (admin_emails); the list itself is never sent to the browser.
     const isAdmin = isAdminEmail(who.email);
-    return json(200, { settings, membership: membershipTiers(), paymentMethods, discounts, warnings: isAdmin ? warnings : [], isAdmin });
+    // The AI helper is offered only when the key exists on Netlify and the Settings tab says Yes.
+    const aiAssistant = !!process.env.GEMINI_API_KEY && /^(yes|y|true|on|1)$/i.test(optSetting("assistant_ai_enabled").trim());
+    return json(200, { settings, membership: membershipTiers(), paymentMethods, discounts, warnings: isAdmin ? warnings : [], isAdmin, aiAssistant });
   } catch (err) {
     return errorResponse(err);
   }
