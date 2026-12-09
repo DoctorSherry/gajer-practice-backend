@@ -1873,11 +1873,12 @@ export default function GajerPeptideApp() {
      RENDER
   --------------------------------------------------------------- */
   return (
-    <div style={{ background: C.paper, minHeight: "100%", fontFamily: FONT_BODY, color: C.ink, position: "relative", overflow: "hidden" }} className="w-full">
+    <div style={{ background: C.paper, minHeight: "100%", fontFamily: FONT_BODY, color: C.ink, position: "relative", overflowX: "clip" }} className="w-full">
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@1,500;1,600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
         /* ---- app shell: green sidebar + content ---- */
         .gp-layout { display: flex; align-items: flex-start; max-width: 1560px; margin: 0 auto; min-height: 100vh; }
+        .gp-wm { position: fixed; top: 0; bottom: 0; left: 244px; right: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 5; mix-blend-mode: multiply; }
         .gp-side { position: sticky; top: 0; align-self: flex-start; height: 100vh; width: 244px; flex: none; box-sizing: border-box; background: #15392F; color: #D5E4DD; padding: 22px 14px 16px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
         .gp-brand { display: flex; align-items: center; gap: 12px; padding: 0 8px 20px; color: #fff; }
         .gp-nav { display: flex; flex-direction: column; gap: 3px; }
@@ -1907,6 +1908,7 @@ export default function GajerPeptideApp() {
         @media (max-width: 1000px) { .gp-grid-3, .gp-grid-2 { grid-template-columns: minmax(0, 1fr); } .gp-span-2 { grid-column: auto; } }
         @media (max-width: 860px) {
           .gp-layout { flex-direction: column; }
+          .gp-wm { left: 0; }
           .gp-side { position: static; height: auto; width: 100%; padding: 12px; flex-direction: column; overflow: visible; }
           .gp-brand { padding-bottom: 10px; }
           .gp-nav { flex-direction: row; flex-wrap: wrap; }
@@ -1957,15 +1959,9 @@ export default function GajerPeptideApp() {
         }
       `}</style>
 
-      <img
-        src={LOGO_FULL}
-        alt=""
-        className="print-hide"
-        style={{
-          position: "fixed", right: "-4vw", bottom: "-3vh",
-          width: "min(48vw, 560px)", opacity: 0.035, pointerEvents: "none", zIndex: 0, filter: "grayscale(1)",
-        }}
-      />
+      <div className="gp-wm print-hide" aria-hidden="true">
+        <img src={LOGO_FULL} alt="" style={{ width: "min(46vw, 520px)", maxWidth: "80%", opacity: 0.035, filter: "grayscale(1)" }} />
+      </div>
 
       <div className="app-shell gp-layout" style={{ position: "relative", zIndex: 1 }}>
         <aside className="gp-side print-hide">
@@ -1973,7 +1969,7 @@ export default function GajerPeptideApp() {
             <button
               onClick={() => {
                 setPatientMode((v) => !v);
-                if (!patientMode && (["import", "history", "home", "insights", "frontdesk", "ordering", "orders", "admin"].includes(activeTab))) setActiveTab("search");
+                if (!patientMode && (["import", "history", "home", "insights", "frontdesk", "ordering", "orders", "peptideops", "admin"].includes(activeTab))) setActiveTab("search");
               }}
               title=""
               style={{ position: "relative", background: "none", border: "none", padding: 0, cursor: "pointer", lineHeight: 0 }}
@@ -2098,7 +2094,7 @@ export default function GajerPeptideApp() {
         })()}
 
         {/* PATIENT BAR (only on the pages where you pick a patient) */}
-        {["home", "search", "plan", "customblend", "history"].includes(activeTab) && <div className="print-hide gp-patientbar">
+        {!patientMode && ["home", "search", "plan", "customblend", "history"].includes(activeTab) && <div className="print-hide gp-patientbar">
           <div className="flex items-center gap-2 flex-wrap">
             <div className="relative flex-1 min-w-[200px]">
               <Search size={16} color={C.inkSoft} style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }} />
@@ -2382,9 +2378,9 @@ export default function GajerPeptideApp() {
                     </label>
 
                     {!usePhased ? (
-                      <div className="grid grid-cols-3 gap-3 mb-3">
+                      <div className="grid gap-3 mb-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
                         <div className="flex flex-col gap-1 text-xs" style={{ color: C.inkSoft }}>
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between flex-wrap gap-1">
                             <span>Dose per administration</span>
                             <div className="flex rounded-md overflow-hidden" style={{ border: `1px solid ${C.line}` }}>
                               {["mg", "IU"].map((u) => (
@@ -2411,7 +2407,7 @@ export default function GajerPeptideApp() {
                         </div>
                         <NumField label="Frequency" suffix="per week" step="1" value={config.freqPerWeek} onChange={(v) => setConfig((c) => ({ ...c, freqPerWeek: v }))} />
                         <div className="flex flex-col gap-1 text-xs" style={{ color: C.inkSoft }}>
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between flex-wrap gap-1">
                             <span>Duration</span>
                             <div className="flex rounded-md overflow-hidden" style={{ border: `1px solid ${C.line}` }}>
                               {["weeks", "days"].map((u) => (
