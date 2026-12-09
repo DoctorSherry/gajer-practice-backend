@@ -3,7 +3,7 @@ import { Wallet, CalendarDays, TrendingUp, Users, Download } from "lucide-react"
 import { C, FONT_MONO, money } from "../theme";
 import { Card, Kpi, Empty, Help, Chips, Btn } from "./ui";
 import { AreaChart, ColumnChart, RankBars } from "./charts";
-import { periodTotals, groupRevenue, monthlySeries, dailySeries, categoryReport, revenueOf, collectedOf, toCsv } from "./journalLogic";
+import { periodTotals, groupRevenue, monthlySeries, dailySeries, categoryReport, revenueOf, collectedOf, uncollectedOf, toCsv } from "./journalLogic";
 
 const monthName = (ym) => new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 const shortMonth = (ym) => new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1).toLocaleDateString("en-US", { month: "short", year: "2-digit" });
@@ -31,7 +31,11 @@ function DayCalendar({ weeks }) {
 
 
 /** Big number = estimated (every sale, like the old journal). The line under it says how much of that is already collected. */
-const both = (est, col, fallback) => (Math.abs(est - col) > 0.004 ? `Collected ${money(col)} · ${money(est - col)} to collect` : fallback || "all collected");
+const both = (est, col, unc, fallback) => {
+  if (Math.abs(est - col) <= 0.004) return fallback || "all collected";
+  const noCharge = est - col - unc; // lines logged as "No Charge (tracking only)" are not money anyone owes
+  return `Collected ${money(col)}${unc > 0.004 ? ` · ${money(unc)} to collect` : ""}${noCharge > 0.004 ? ` · ${money(noCharge)} at no charge` : ""}`;
+};
 const GOLD = "#C09033", GOLD_DK = "#7A5415";
 const LOC_COLORS = [C.success, GOLD, "#5F7F8F", "#B5715C"];
 const pctOf = (n, d) => (d > 0 ? Math.round((n / d) * 100) : 0);
@@ -72,7 +76,7 @@ function YearGlance({ rows, year, prevTotal, todayYm }) {
 }
 
 /** One month: a bar split by location, then a card per category showing its share and what sold inside it. */
-function MonthReport({ title, total, collected, byLoc, report, onLines, onSummary }) {
+function MonthReport({ title, total, collected, uncollected, byLoc, report, onLines, onSummary }) {
   return (
     <Card eyebrow="Month report" title={title}
       right={<div className="flex gap-2"><Btn kind="ghost" onClick={onLines}><Download size={12} className="inline -mt-0.5 mr-1" />All sales</Btn><Btn kind="ghost" onClick={onSummary}><Download size={12} className="inline -mt-0.5 mr-1" />Summary</Btn></div>}>
@@ -80,7 +84,8 @@ function MonthReport({ title, total, collected, byLoc, report, onLines, onSummar
         <div className="flex gap-6 flex-wrap">
           <div><div className="text-xs" style={{ color: C.inkSoft }}>Estimated (all sales)</div><div style={{ fontFamily: FONT_MONO, fontSize: 26, fontWeight: 700 }}>{money(total)}</div></div>
           <div><div className="text-xs" style={{ color: C.inkSoft }}>Collected so far</div><div style={{ fontFamily: FONT_MONO, fontSize: 26, fontWeight: 700, color: C.success }}>{money(collected)}</div></div>
-          {Math.abs(total - collected) > 0.004 && <div><div className="text-xs" style={{ color: C.amber }}>Still to collect</div><div style={{ fontFamily: FONT_MONO, fontSize: 26, fontWeight: 700, color: C.amber }}>{money(total - collected)}</div></div>}
+          {uncollected > 0.004 && <div><div className="text-xs" style={{ color: C.amber }}>Still to collect</div><div style={{ fontFamily: FONT_MONO, fontSize: 26, fontWeight: 700, color: C.amber }}>{money(uncollected)}</div></div>}
+          {total - collected - uncollected > 0.004 && <div><div className="text-xs" style={{ color: C.inkSoft }}>At no charge (tracking)</div><div style={{ fontFamily: FONT_MONO, fontSize: 26, fontWeight: 700, color: C.inkSoft }}>{money(total - collected - uncollected)}</div></div>}
         </div>
         <div className="flex gap-4 flex-wrap">
           {byLoc.map((l, i) => (
@@ -176,10 +181,10 @@ export default function PracticeRevenue({ journal, tz }) {
   return (
     <>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Kpi icon={Wallet} label="Today" value={money(p.today)} tone="good" hint={both(p.today, p.cToday, "")} />
-        <Kpi icon={Wallet} label="This month" value={money(p.month)} hint={both(p.month, p.cMonth, `${p.activeMonth} customers`)} />
-        <Kpi icon={Wallet} label={`This quarter (Q${p.quarterNo})`} value={money(p.quarter)} hint={both(p.quarter, p.cQuarter, `${p.activeQuarter} customers`)} />
-        <Kpi icon={Wallet} label="This year" value={money(p.year)} hint={both(p.year, p.cYear, `${p.activeYear} customers`)} />
+        <Kpi icon={Wallet} label="Today" value={money(p.today)} tone="good" hint={both(p.today, p.cToday, p.uToday, "")} />
+        <Kpi icon={Wallet} label="This month" value={money(p.month)} hint={both(p.month, p.cMonth, p.uMonth, `${p.activeMonth} customers`)} />
+        <Kpi icon={Wallet} label={`This quarter (Q${p.quarterNo})`} value={money(p.quarter)} hint={both(p.quarter, p.cQuarter, p.uQuarter, `${p.activeQuarter} customers`)} />
+        <Kpi icon={Wallet} label="This year" value={money(p.year)} hint={both(p.year, p.cYear, p.uYear, `${p.activeYear} customers`)} />
       </div>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <Kpi icon={TrendingUp} label="Where this month is heading" value={money(p.projMonth)} hint={`at today's pace · ${p.daysLeftInMonth} days left`} />
@@ -206,7 +211,7 @@ export default function PracticeRevenue({ journal, tz }) {
         <Help>What was sold each day. Darker means a busier day.</Help>
       </Card>
       <YearGlance rows={yearRows} year={Number(tableYear)} prevTotal={prevYearTotal} todayYm={today.slice(0, 7)} />
-      <MonthReport title={monthName(ym)} total={reportTotal} collected={monthTx.reduce((n, t) => n + collectedOf(t), 0)} byLoc={monthByLoc} report={report} onLines={exportLines} onSummary={exportReport} />
+      <MonthReport title={monthName(ym)} total={reportTotal} collected={monthTx.reduce((n, t) => n + collectedOf(t), 0)} uncollected={monthTx.reduce((n, t) => n + uncollectedOf(t), 0)} byLoc={monthByLoc} report={report} onLines={exportLines} onSummary={exportReport} />
     </>
   );
 }

@@ -111,7 +111,7 @@ export default function FrontDesk({ orders, loading, error, onReload, config, on
                 </select>
                 <Btn kind="good" disabled={!method[g.key] || busy === g.key} onClick={() => record(g)}>{busy === g.key ? "Saving…" : "Record payment"}</Btn>
                 {methods.length === 0 && <span className="text-xs" style={{ color: C.clay }}>No payment methods found in the journal sheet.</span>}
-                {onCancel && confirmCancel !== g.key && <button className="text-xs underline ml-auto" style={{ color: C.inkSoft }} onClick={() => setConfirmCancel(g.key)}>Cancel order</button>}
+                {onCancel && confirmCancel !== g.key && <button className="text-xs font-medium ml-auto px-2.5 py-1 rounded-md" style={{ color: C.clay, border: `1px solid ${C.clay}`, background: C.card }} onClick={() => setConfirmCancel(g.key)}>Cancel order</button>}
               </div>
               {onCancel && confirmCancel === g.key && (
                 <div className="flex items-center gap-2 flex-wrap px-4 py-3 text-sm" style={{ borderTop: `1px solid ${C.line}`, background: C.claySoft }}>

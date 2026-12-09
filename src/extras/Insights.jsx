@@ -30,8 +30,10 @@ function shortPeptide(full) {
   return st ? `${name}\n${st}` : name || String(full || "");
 }
 
-export default function Insights({ orders, config, loading, onGo, onOpenPatient, journal, journalError }) {
-  const [view, setView] = useState("revenue");
+export default function Insights({ orders, config, loading, onGo, onOpenPatient, journal, journalError, views, eyebrow = "Insights" }) {
+  // `views` picks which pages this screen shows (Insights shows the money and patient pages; Orders > Reports shows the ordering pages).
+  const shownViews = useMemo(() => (views ? VIEWS.filter((v) => views.includes(v[0])) : VIEWS), [views]);
+  const [view, setView] = useState(shownViews[0][0]);
   const s = config?.settings || {};
   const tz = s.timezone;
 
@@ -44,15 +46,15 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient,
   const sup = useMemo(() => supplyStats(orders, tz), [orders, tz]);
   const pat = useMemo(() => patientStats(orders, tz, Number(s.shipment_due_soon_days) || 0), [orders, tz, s.shipment_due_soon_days]);
 
-  const current = VIEWS.find((v) => v[0] === view);
+  const current = shownViews.find((v) => v[0] === view) || shownViews[0];
 
   return (
     <div className="flex flex-col gap-4 tgp-tab-content">
-      <PageHeader eyebrow="Insights" title={current[1]} help={current[3]} right={<div className="text-xs" style={{ color: C.inkSoft }}>{view === "revenue" ? "Calculated live from the Journal sheet" : "Calculated live from your Orders sheet"}</div>} />
+      <PageHeader eyebrow={eyebrow} title={current[1]} help={current[3]} right={<div className="text-xs" style={{ color: C.inkSoft }}>{view === "revenue" ? "Calculated live from the Journal sheet" : "Calculated live from your Orders sheet"}</div>} />
 
-      <div className="flex gap-1 p-1 rounded-xl flex-wrap self-start" style={{ background: "#EAE3D5" }}>
-        {VIEWS.map(([key, label, Icon]) => (
-          <button key={key} onClick={() => setView(key)} className="px-3.5 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2" style={{ background: view === key ? C.forest : "transparent", color: view === key ? "white" : C.inkSoft }}>
+      <div className="flex gap-1 p-1 rounded-2xl flex-wrap self-start max-w-full" role="group" aria-label="Pages" style={{ background: C.card, border: `1px solid ${C.line}`, boxShadow: "0 1px 2px rgba(30,27,23,0.06)" }}>
+        {shownViews.map(([key, label, Icon]) => (
+          <button key={key} onClick={() => setView(key)} aria-pressed={view === key} className="px-3.5 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-2" style={{ background: view === key ? C.forest : "transparent", color: view === key ? "white" : C.ink, boxShadow: view === key ? "0 1px 3px rgba(21,57,47,0.35)" : "none" }}>
             <Icon size={15} /> {label}
           </button>
         ))}

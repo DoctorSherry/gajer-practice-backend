@@ -155,8 +155,8 @@ export default function AssistantChat({ orders, config, patientIds, onGo, onOpen
             {log.map((m, i) => (
               <div key={i} className={m.from === "me" ? "self-end" : "self-start"} style={{ maxWidth: "88%" }}>
                 <div className="text-sm px-3 py-2 rounded-lg whitespace-pre-line" style={{ background: m.from === "me" ? C.tealSoft : C.paper, color: C.ink }}>{m.text}</div>
-                {m.go && <button className="text-xs mt-1 underline" style={{ color: C.teal }} onClick={() => { onGo(m.go); setOpen(false); }}>Open it</button>}
-                {m.open && <button className="text-xs mt-1 underline" style={{ color: C.teal }} onClick={() => { onOpenPatient(m.open.patient); setOpen(false); }}>Open {m.open.patient}</button>}
+                {m.go && <button className="text-xs font-medium mt-1.5 px-2.5 py-1 rounded-md" style={{ color: C.tealDark, border: `1px solid ${C.line}`, background: C.card }} onClick={() => { onGo(m.go); setOpen(false); }}>Open it</button>}
+                {m.open && <button className="text-xs font-medium mt-1.5 px-2.5 py-1 rounded-md" style={{ color: C.tealDark, border: `1px solid ${C.line}`, background: C.card }} onClick={() => { onOpenPatient(m.open.patient); setOpen(false); }}>Open {m.open.patient}</button>}
               </div>
             ))}
             {thinking && <div className="self-start text-xs px-3 py-2 rounded-lg" style={{ background: C.paper, color: C.inkSoft }}>Thinking…</div>}

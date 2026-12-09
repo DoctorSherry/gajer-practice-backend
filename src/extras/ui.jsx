@@ -69,6 +69,16 @@ export function Empty({ children }) {
   return <div className="text-sm py-6 text-center" style={{ color: C.inkSoft }}>{children}</div>;
 }
 
+/** Small row action (Edit, Copy, Refund, Delete) drawn as a real button so it is easy to see and to tap. */
+export function ActBtn({ children, onClick, danger = false, title }) {
+  return (
+    <button type="button" title={title} onClick={onClick} className="inline-flex items-center text-xs font-medium px-2.5 py-1 rounded-md mr-1.5 last:mr-0 whitespace-nowrap"
+      style={{ border: `1px solid ${danger ? C.clay : C.line}`, color: danger ? C.clay : C.tealDark, background: C.card }}>
+      {children}
+    </button>
+  );
+}
+
 export function Btn({ children, onClick, disabled, kind = "primary", small = true, title }) {
   const styles = {
     primary: { background: C.teal, color: "white", border: `1px solid ${C.teal}` },
@@ -140,11 +150,16 @@ export function RingKpi({ label, right, segs, center, value, hint, legend, tone 
 
 /** A small row of choices (like "This month / 30 days / All time"). options: [[key, label], ...] */
 export function Chips({ options, value, onChange, label }) {
+  // A visible tab bar: a white tray with a border, dark text on every choice, and a solid green pill on the one that is open.
   return (
-    <div className="flex gap-1 flex-wrap" role="group" aria-label={label}>
-      {options.map(([key, text]) => (
-        <button key={key} type="button" onClick={() => onChange(key)} aria-pressed={value === key} className="px-2.5 py-1 rounded-full text-xs font-medium" style={{ background: value === key ? C.forest : "#EFE8DA", color: value === key ? "white" : C.inkSoft }}>{text}</button>
-      ))}
+    <div className="inline-flex gap-1 flex-wrap p-1 rounded-2xl max-w-full" role="group" aria-label={label} style={{ background: C.card, border: `1px solid ${C.line}`, boxShadow: "0 1px 2px rgba(30,27,23,0.06)" }}>
+      {options.map(([key, text]) => {
+        const on = value === key;
+        return (
+          <button key={key} type="button" onClick={() => onChange(key)} aria-pressed={on} className="px-3.5 py-1.5 rounded-xl text-[13px] font-semibold"
+            style={{ background: on ? C.forest : "transparent", color: on ? "white" : C.ink, boxShadow: on ? "0 1px 3px rgba(21,57,47,0.35)" : "none" }}>{text}</button>
+        );
+      })}
     </div>
   );
 }

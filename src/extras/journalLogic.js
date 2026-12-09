@@ -7,6 +7,9 @@ export const money2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 /** What a journal line counts for in the reports: its total, exactly as the Transaction Journal did. Refunds are already negative. */
 export const revenueOf = (t) => Number(t.total) || 0;
 /** Money actually received: "Not Collected" and "No Charge" lines add nothing here. Estimated = revenueOf, Collected = collectedOf. */
+export const isNotCollected = (payment) => /^\s*not collected/i.test(String(payment || ""));
+/** Money still owed: only lines marked "Not Collected". "No Charge (tracking only)" lines are never money to collect. */
+export const uncollectedOf = (t) => (isNotCollected(t.payment) ? Number(t.total) || 0 : 0);
 export const collectedOf = (t) => (isNoCash(t.payment) ? 0 : Number(t.total) || 0);
 
 /** Price x quantity, minus the discount, plus the extra fee, never below $0. Same rule the Transaction Journal always used.
@@ -56,14 +59,14 @@ const daysIn = (y, m) => new Date(y, m, 0).getDate();
 /** Totals for today / this month / this quarter / this year, with straight-line projections and the number of active customers. */
 export function periodTotals(txns, todayISO) {
   const t = ymd(todayISO), q = quarterOf(t.m);
-  const out = { today: 0, month: 0, quarter: 0, year: 0, cToday: 0, cMonth: 0, cQuarter: 0, cYear: 0, activeMonth: new Set(), activeQuarter: new Set(), activeYear: new Set() };
+  const out = { today: 0, month: 0, quarter: 0, year: 0, cToday: 0, cMonth: 0, cQuarter: 0, cYear: 0, uToday: 0, uMonth: 0, uQuarter: 0, uYear: 0, activeMonth: new Set(), activeQuarter: new Set(), activeYear: new Set() };
   txns.forEach((x) => {
     if (!x.date) return;
-    const d = ymd(x.date), r = revenueOf(x), c = collectedOf(x);
-    if (x.date === todayISO) { out.today += r; out.cToday += c; }
-    if (d.y === t.y && d.m === t.m) { out.month += r; out.cMonth += c; out.activeMonth.add(x.customer); }
-    if (d.y === t.y && quarterOf(d.m) === q) { out.quarter += r; out.cQuarter += c; out.activeQuarter.add(x.customer); }
-    if (d.y === t.y) { out.year += r; out.cYear += c; out.activeYear.add(x.customer); }
+    const d = ymd(x.date), r = revenueOf(x), c = collectedOf(x), u = uncollectedOf(x);
+    if (x.date === todayISO) { out.today += r; out.cToday += c; out.uToday += u; }
+    if (d.y === t.y && d.m === t.m) { out.month += r; out.cMonth += c; out.uMonth += u; out.activeMonth.add(x.customer); }
+    if (d.y === t.y && quarterOf(d.m) === q) { out.quarter += r; out.cQuarter += c; out.uQuarter += u; out.activeQuarter.add(x.customer); }
+    if (d.y === t.y) { out.year += r; out.cYear += c; out.uYear += u; out.activeYear.add(x.customer); }
   });
   const qStart = new Date(t.y, (q - 1) * 3, 1), qEnd = new Date(t.y, (q - 1) * 3 + 3, 0);
   const qDays = Math.round((qEnd - qStart) / 86400000) + 1;
@@ -71,6 +74,7 @@ export function periodTotals(txns, todayISO) {
   return {
     today: money2(out.today), month: money2(out.month), quarter: money2(out.quarter), year: money2(out.year),
     cToday: money2(out.cToday), cMonth: money2(out.cMonth), cQuarter: money2(out.cQuarter), cYear: money2(out.cYear),
+    uToday: money2(out.uToday), uMonth: money2(out.uMonth), uQuarter: money2(out.uQuarter), uYear: money2(out.uYear),
     projMonth: money2((out.month / Math.max(t.d, 1)) * daysIn(t.y, t.m)),
     projQuarter: money2((out.quarter / Math.max(qElapsed, 1)) * qDays),
     activeMonth: out.activeMonth.size, activeQuarter: out.activeQuarter.size, activeYear: out.activeYear.size,

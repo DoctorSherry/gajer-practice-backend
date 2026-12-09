@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, Download, Upload } from "lucide-react";
 import { parseCsv, toCsv } from "./journalLogic";
 import { C, money } from "../theme";
-import { Card, Pager, PAGE_SIZE, Btn, Empty, SearchBox, Pill } from "./ui";
+import { Card, Pager, PAGE_SIZE, ActBtn, Btn, Empty, SearchBox, Pill } from "./ui";
 
 const inputStyle = { border: `1px solid ${C.line}`, background: C.card, color: C.ink };
 
@@ -34,15 +34,22 @@ function EditableTable({ eyebrow, title, fields, rows, keyField, onSave, onDelet
     if (!f) return;
     const grid = parseCsv(await f.text()).slice(1);
     const have = new Set(rows.map((r) => String(r[keyField]).trim().toLowerCase()));
-    let added = 0, skipped = 0;
+    let added = 0, skipped = 0, updated = 0;
     setBusy(true); setErr(""); setImportMsg("Importing…");
     for (const cells of grid) {
       const v = csv.fromRow(cells.map((c) => String(c ?? "").trim()));
       const key = v && String(v[keyField] || "").trim().toLowerCase();
-      if (!v || !key || have.has(key)) { skipped++; continue; }
+      if (!v || !key) { skipped++; continue; }
+      if (have.has(key)) {
+        // Same as the old Transaction Journal: a price-list import updates items that are already there.
+        const existing = csv.upsert && rows.find((r) => String(r[keyField]).trim().toLowerCase() === key);
+        if (!existing) { skipped++; continue; }
+        try { await onSave(v, existing); updated++; } catch { skipped++; }
+        continue;
+      }
       try { await onSave(v, null); have.add(key); added++; } catch { skipped++; }
     }
-    setBusy(false); setImportMsg(`Imported ${added}${skipped ? ` · skipped ${skipped} (already there or not valid)` : ""}`);
+    setBusy(false); setImportMsg(`Imported ${added}${updated ? ` · updated ${updated}` : ""}${skipped ? ` · skipped ${skipped} (already there or not valid)` : ""}`);
   }
   async function del(r) {
     setBusy(true);
@@ -85,8 +92,8 @@ function EditableTable({ eyebrow, title, fields, rows, keyField, onSave, onDelet
                   <tr style={{ borderBottom: `1px solid ${C.line}` }}>
                     {fields.filter((f) => f.show !== false).map((f) => <td key={f.key} className="px-2 py-2" style={{ color: C.ink }}>{f.format ? f.format(r[f.key], r) : String(r[f.key] ?? "")}</td>)}
                     <td className="px-2 py-2 whitespace-nowrap text-right text-xs">
-                      <button className="underline mr-3" style={{ color: C.tealDark }} onClick={() => start(r)}>Edit</button>
-                      <button className="underline" style={{ color: C.clay }} onClick={() => setConfirm(r[keyField])}>Delete</button>
+                      <ActBtn onClick={() => start(r)}>Edit</ActBtn>
+                      <ActBtn danger onClick={() => setConfirm(r[keyField])}>Delete</ActBtn>
                     </td>
                   </tr>
                   {confirm === r[keyField] && (
@@ -129,17 +136,39 @@ export function JournalCustomers({ data, post, mutate, toast, canSeeDob }) {
 }
 
 /** The price list is Dr. Gajer's own Google Sheet, read live. Staff see it here but change it there. */
-export function JournalPriceList({ data }) {
+export function JournalPriceList({ data, post, mutate, toast }) {
+  const { save, remove } = useOps({ post, mutate, toast });
   const [q, setQ] = useState("");
   const [page, setPage] = useState(0);
   const items = data.priceList || [];
   const list = useMemo(() => items.filter((r) => !q || [r.name, r.category, r.unit, r.notes].some((v) => String(v ?? "").toLowerCase().includes(q.toLowerCase()))), [items, q]);
-  const extra = useMemo(() => (data.products || []).filter((p) => p.source === "journal"), [data.products]);
+  const unitOptions = [["/each", "/each"], ["/mg", "/mg"], ["/quote", "/quote"]];
+  const ownRows = data.inventory || [];
+  function exportPriceList() {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([toCsv(["Item Name", "Category", "Sold By", "Price"], (data.products || []).map((p) => [p.name, p.category, p.unit, p.price > 0 ? money(p.price) : "Per quote"]))], { type: "text/csv" }));
+    a.download = "Pricing_Sheet.csv"; a.click();
+  }
+  /** Saves one of the journal's own items; a brand-new category is added to the Categories list first, like the old Transaction Journal. */
+  async function saveItem(v, orig) {
+    const name = String(v.name || "").trim(), category = String(v.category || "").trim();
+    if (!name) throw new Error("Give the item a name.");
+    const price = num(v.price);
+    if (price === null) throw new Error("Price must be a number (use 0 for a per-quote item).");
+    let unit = String(v.unit || "/each").trim() || "/each"; if (!unit.startsWith("/")) unit = "/" + unit;
+    const cat = category || "General";
+    if (!data.categories.includes(cat)) await save("categories", { name: cat }, (d) => ({ ...d, categories: d.categories.includes(cat) ? d.categories : [...d.categories, cat] }), "Category added");
+    const row = { name, category: cat, unit, price };
+    await save("inventory", { ...row, originalName: orig ? orig.name : undefined },
+      (d) => { const inv = d.inventory || []; const next = orig ? inv.map((i) => (i.name === orig.name ? row : i)) : [...inv, row];
+        const have = new Set((d.products || []).map((p) => p.name.toLowerCase())); const rest = orig ? (d.products || []).map((p) => (p.source === "journal" && p.name === orig.name ? { ...p, ...row } : p)) : (d.products || []);
+        return { ...d, inventory: next, products: orig || have.has(name.toLowerCase()) ? rest : [...rest, { ...row, source: "journal", notes: "" }] }; }, orig ? "Item updated" : "Item added");
+  }
   useEffect(() => setPage(0), [q]);
   const shown = list.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
   return (
     <div className="grid gap-4">
-      <Card eyebrow="Journal" title={`Price list · ${items.length}`} right={<div className="flex items-center gap-2"><SearchBox value={q} onChange={setQ} placeholder="Search…" />{data.priceListUrl && <a href={data.priceListUrl} target="_blank" rel="noreferrer"><Btn kind="ghost">Open Dr. Gajer's sheet</Btn></a>}</div>}>
+      <Card eyebrow="Journal" title={`Price list · ${items.length}`} right={<div className="flex items-center gap-2"><SearchBox value={q} onChange={setQ} placeholder="Search…" />{data.priceListUrl && <a href={data.priceListUrl} target="_blank" rel="noreferrer"><Btn kind="ghost">Open Dr. Gajer's sheet</Btn></a>}<Btn kind="ghost" onClick={exportPriceList}><Download size={12} className="inline -mt-0.5 mr-1" />Export</Btn></div>}>
         <div className="text-xs mb-3" style={{ color: C.inkSoft }}>Read live from Dr. Gajer's staff price list. To change a price, edit it in her sheet; it shows up here the next time the app refreshes.</div>
         {data.priceListError && <div className="text-sm mb-3 rounded-lg p-3" style={{ background: C.paper, border: `1px solid ${C.line}`, color: C.clay }}>{data.priceListError}</div>}
         {items.length === 0 && !data.priceListError ? <Empty>The price list is empty.</Empty> : (
@@ -161,12 +190,12 @@ export function JournalPriceList({ data }) {
         )}
         <Pager page={page} total={list.length} onPage={setPage} />
       </Card>
-      {extra.length > 0 && (
-        <Card eyebrow="Journal" title={`Also sellable · ${extra.length}`}>
-          <div className="text-xs mb-3" style={{ color: C.inkSoft }}>These are in the journal's own Inventory tab but not on Dr. Gajer's list (peptides priced per quote, older item names). They stay available so past and future sales still match.</div>
-          <div className="flex flex-wrap gap-1.5">{extra.map((p) => <Pill key={p.name}>{p.name}</Pill>)}</div>
-        </Card>
-      )}
+      <EditableTable eyebrow="Journal" title={`Journal's own items · ${ownRows.length}`} keyField="name" searchable addLabel="Add item" rows={ownRows}
+        note="Items kept in the journal's own Inventory tab: peptides priced per quote and older item names. Add, change or remove them here. Prices from Dr. Gajer's sheet above win when the same name is in both."
+        csv={{ file: "Journal_Items.csv", upsert: true, headers: ["Item Name", "Category", "Sold By", "Price"], toRow: (r) => [r.name, r.category, r.unit, r.price], fromRow: (c) => (c.length >= 3 && c[0] ? (c.length >= 4 ? { name: c[0], category: c[1], unit: c[2], price: String(c[3]).replace(/[$,]/g, "") || "0" } : { name: c[0], category: c[1], unit: "/each", price: String(c[2]).replace(/[$,]/g, "") || "0" }) : null) }}
+        fields={[{ key: "name", label: "Item" }, { key: "category", label: "Category", type: "select", options: [...new Set([...(data.categories || []), ...ownRows.map((r) => r.category).filter(Boolean)])].map((c) => [c, c]), default: (data.categories || [])[0] || "" }, { key: "unit", label: "Sold by", type: "select", options: unitOptions, default: "/each" }, { key: "price", label: "Price ($)", type: "number", format: (v) => (Number(v) > 0 ? money(v) : "Per quote") }]}
+        onSave={saveItem}
+        onDelete={(r) => remove("inventory", { name: r.name }, (d) => ({ ...d, inventory: (d.inventory || []).filter((i) => i.name !== r.name), products: (d.products || []).filter((p) => !(p.source === "journal" && p.name === r.name)) }), "Item deleted")} />
     </div>
   );
 }

@@ -281,10 +281,12 @@ function OrderForm({ order, data, tz, ownerOptions, vendors, authFetch, onClose,
 }
 
 /** The orders kept in the Peptide Ops sheet: look, add, edit and (admins) delete. Reads the sheet fresh every time this page opens. */
-export default function PeptideOps({ authFetch, tz, toast = () => {}, vendors = [] }) {
+export default function PeptideOps({ authFetch, tz, toast = () => {}, vendors = [], mode = "list", initialStatus = "all", onOpenList }) {
+  // One sheet, two screens inside Orders: "overview" = who has what and the money; "list" = every order with search, add and edit.
+  const overview = mode === "overview";
   const [form, setForm] = useState(null); // null | { order: row | null }
   const [state, setState] = useState({ loading: true, data: null, error: "" });
-  const [status, setStatus] = useState("all");
+  const [status, setStatus] = useState(initialStatus || "all");
   const [owner, setOwner] = useState("all");
   const [q, setQ] = useState("");
   const [listRange, setListRange] = useState("all");
@@ -359,8 +361,8 @@ export default function PeptideOps({ authFetch, tz, toast = () => {}, vendors = 
 
   return (
     <div className="flex flex-col gap-4 tgp-tab-content" style={{ paddingBottom: 72 }}>
-      <PageHeader eyebrow="From Peptide Ops" title="Peptide Ops orders" help="The orders kept in the Peptide Ops sheet. Add or edit one here and it saves straight to that sheet, so the Peptide Ops reminders keep working. The page reads the sheet fresh every time you open it."
-        right={<div className="flex gap-2 flex-wrap">{data && data.configured && !data.error && <Btn onClick={() => setForm({ order: null })}><Plus size={12} className="inline -mt-0.5 mr-1" />Add order</Btn>}<Btn kind="ghost" onClick={load} title="Read the sheet again"><RefreshCw size={12} /> {state.loading ? "Reading…" : "Refresh"}</Btn></div>} />
+      <PageHeader eyebrow="Orders" title={overview ? "Orders overview" : "Peptide orders"} help={overview ? "Who is working on what, what is stuck, and where the money comes from, from the Peptide Ops sheet." : "The orders kept in the Peptide Ops sheet. Add or edit one here and it saves straight to that sheet, so the Peptide Ops reminders keep working. The page reads the sheet fresh every time you open it."}
+        right={<div className="flex gap-2 flex-wrap">{data && data.configured && !data.error && <Btn onClick={() => setForm({ order: null })}><Plus size={12} className="inline -mt-0.5 mr-1" />Add order</Btn>}<Btn kind="ghost" onClick={load} title="Read the sheet again"><span className="inline-flex items-center gap-1 whitespace-nowrap"><RefreshCw size={12} /> {state.loading ? "Reading…" : "Refresh"}</span></Btn></div>} />
       {form && data && <OrderForm key={form.order ? form.order.id : "new"} order={form.order} data={data} tz={tz} ownerOptions={ownerOptions} vendors={vendors} authFetch={authFetch} toast={toast} onClose={() => setForm(null)} onSaved={() => { setForm(null); load(); }} />}
 
       {state.error && <Card><div className="text-sm" style={{ color: C.clay }}>{state.error}</div></Card>}
@@ -370,6 +372,7 @@ export default function PeptideOps({ authFetch, tz, toast = () => {}, vendors = 
 
       {data && data.configured && !data.error && (
         <>
+          {overview && (<>
           <div className="gp-grid-4">
             <Kpi label="Orders that need attention" value={stats.flagged} hint="missing details, payment, or not yet ordered" tone={stats.flagged ? "warn" : "good"} />
             <Kpi label="Started this week" value={stats.week} hint="in the last 7 days" />
@@ -381,7 +384,7 @@ export default function PeptideOps({ authFetch, tz, toast = () => {}, vendors = 
               {workload.length === 0 ? <Empty>Nothing open. All caught up.</Empty> : <WorkloadColumns groups={workload} label="Open orders by team member" />}
               {flagCounts.length > 0 && (
                 <div className="flex gap-1.5 flex-wrap mt-3">
-                  {flagCounts.map(([s, n]) => <button key={s} type="button" onClick={() => { setStatus(s); setPage(0); }} className="px-2.5 py-1 rounded-full text-xs font-medium" style={{ background: C.amberSoft, color: C.ink }}>{n} {PLAIN[s].toLowerCase()}</button>)}
+                  {flagCounts.map(([s, n]) => <button key={s} type="button" onClick={() => { if (onOpenList) onOpenList(s); else { setStatus(s); setPage(0); } }} className="px-2.5 py-1 rounded-full text-xs font-medium" style={{ background: C.amberSoft, color: C.ink }}>{n} {PLAIN[s].toLowerCase()}</button>)}
                 </div>
               )}
             </Card>
@@ -399,6 +402,8 @@ export default function PeptideOps({ authFetch, tz, toast = () => {}, vendors = 
               )}
             </Card>
           </div>
+          </>)}
+          {!overview && (<>
           <Card eyebrow="All orders" title={`${shown.length} ${shown.length === 1 ? "order" : "orders"}`}>
             <div className="flex gap-2 flex-wrap mb-3">
               <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="Search patient or peptide…" className="px-3 py-2 rounded-lg text-sm" style={{ border: `1px solid ${C.line}`, minWidth: 220 }} />
@@ -446,6 +451,7 @@ export default function PeptideOps({ authFetch, tz, toast = () => {}, vendors = 
             <Pager page={page} total={shown.length} onPage={setPage} size={PAGE} />
           </Card>
           {data.isAdmin && <TeamTools data={data} authFetch={authFetch} toast={toast} onChanged={load} />}
+          </>)}
         </>
       )}
     </div>

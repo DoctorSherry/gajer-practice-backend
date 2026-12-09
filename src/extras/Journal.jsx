@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Plus, Download, Upload, RefreshCw, Receipt, Wallet, Users, RotateCcw } from "lucide-react";
 import { C, FONT_MONO, money } from "../theme";
-import { Card, PageHeader, Strip, Chips, Pager, PAGE_SIZE, Btn, Pill, Empty, SearchBox, Help } from "./ui";
+import { Card, PageHeader, Strip, Chips, Pager, PAGE_SIZE, ActBtn, Btn, Pill, Empty, SearchBox, Help } from "./ui";
 import { computeTotal, refundRecord, txnMatches, isNoCash, revenueOf, parseCsv, toCsv, periodTotals } from "./journalLogic";
 import { JournalCustomers, JournalPriceList, JournalLists, JournalLeads } from "./JournalAdmin";
 
@@ -308,10 +308,10 @@ function Transactions({ data, tz, post, mutate, toast, onEdit, onCopy, canDelete
                     <td className="px-2 py-2 text-right whitespace-nowrap" style={{ fontFamily: FONT_MONO }}>{money(t.total)}</td>
                     <td className="px-2 py-2 text-xs" style={{ color: isNoCash(t.payment) ? C.amber : C.inkSoft }}>{t.payment}</td>
                     <td className="px-2 py-2 whitespace-nowrap text-xs">
-                      <button className="underline mr-2" style={{ color: C.tealDark }} onClick={() => onEdit(t)}>Edit</button>
-                      <button className="underline mr-2" style={{ color: C.tealDark }} onClick={() => onCopy(t)}>Copy</button>
-                      {!t.isRefund && <button className="underline mr-2" style={{ color: C.tealDark }} onClick={() => setRefunding({ t, amount: String(Math.abs(t.total)), reason: "" })}>Refund</button>}
-                      {canDelete && <button className="underline" style={{ color: C.clay }} onClick={() => setDeleting([t.id])}>Delete</button>}
+                      <ActBtn onClick={() => onEdit(t)}>Edit</ActBtn>
+                      <ActBtn onClick={() => onCopy(t)}>Copy</ActBtn>
+                      {!t.isRefund && <ActBtn onClick={() => setRefunding({ t, amount: String(Math.abs(t.total)), reason: "" })}>Refund</ActBtn>}
+                      {canDelete && <ActBtn danger onClick={() => setDeleting([t.id])}>Delete</ActBtn>}
                     </td>
                   </tr>
                   {refunding && refunding.t.id === t.id && (
@@ -368,7 +368,7 @@ export default function Journal({ journal, loading, error, onReload, mutate, aut
         { icon: Wallet, label: restricted ? "Sales in the journal" : "Sales this month", value: restricted ? data.transactions.length : money(t.month), hint: restricted ? "all time" : Math.abs(t.month - t.cMonth) > 0.004 ? `Collected ${money(t.cMonth)} so far` : `${t.activeMonth} customers` },
         restricted
           ? { icon: Users, label: "Customers", value: data.customers.length }
-          : { icon: Users, label: "Still to collect", value: money(data.transactions.filter((x) => /^\s*not collected/i.test(x.payment || "")).reduce((n, x) => n + (Number(x.total) || 0), 0)), hint: `${data.transactions.filter((x) => /^\s*not collected/i.test(x.payment || "")).length} lines marked “Not Collected”, already in the totals` },
+          : { icon: Users, label: "Still to collect", value: money(data.transactions.filter((x) => /^\s*not collected/i.test(x.payment || "")).reduce((n, x) => n + (Number(x.total) || 0), 0)), hint: (() => { const n = data.transactions.filter((x) => /^\s*not collected/i.test(x.payment || "")).length; return `${n} ${n === 1 ? "line" : "lines"} marked “Not Collected” (all time), already in the totals`; })() },
         { icon: RotateCcw, label: "Refunds this month", value: data.transactions.filter((x) => x.isRefund && (x.date || "").startsWith(todayISO(tz).slice(0, 7))).length },
       ]} />
       <Chips label="Journal view" value={view} onChange={(v) => { setView(v); if (v !== "sale") setForm({ mode: "new", rec: null }); }} options={tabs} />
@@ -376,7 +376,7 @@ export default function Journal({ journal, loading, error, onReload, mutate, aut
       {view === "sale" && <LogSale data={data} tz={tz} post={post} mutate={mutate} toast={toast} editing={form.rec} mode={form.mode} onDone={() => setForm({ mode: "new", rec: null })} onFindCustomer={() => {}} />}
       {view === "transactions" && <Transactions data={data} tz={tz} post={post} mutate={mutate} toast={toast} onEdit={(r) => goEdit(r, "edit")} onCopy={(r) => goEdit({ ...r, id: undefined, date: todayISO(tz) }, "copy")} canDelete />}
       {view === "customers" && <JournalCustomers data={data} post={post} mutate={mutate} toast={toast} canSeeDob={!restricted} />}
-      {view === "prices" && !restricted && <JournalPriceList data={data} />}
+      {view === "prices" && !restricted && <JournalPriceList data={data} post={post} mutate={mutate} toast={toast} />}
       {view === "lists" && !restricted && <JournalLists data={data} post={post} mutate={mutate} toast={toast} />}
       {view === "leads" && !restricted && <JournalLeads authFetch={authFetch} />}
     </div>
