@@ -1,11 +1,12 @@
 import React from "react";
 import { C, FONT_DISPLAY, FONT_MONO } from "../theme";
+import { Ring } from "./charts";
 
 const SHADOW = "0 1px 2px rgba(30,27,23,0.04), 0 4px 14px rgba(30,27,23,0.04)";
 
 export function Card({ title, eyebrow, right, children, className = "", pad = "p-5" }) {
   return (
-    <div className={`rounded-2xl ${pad} ${className}`} style={{ background: C.card, border: `1px solid ${C.line}`, boxShadow: SHADOW }}>
+    <div className={`rounded-2xl ${pad} ${className}`} style={{ background: C.card, border: `1px solid ${C.line}`, boxShadow: SHADOW, minWidth: 0 }}>
       {(title || eyebrow || right) && (
         <div className="flex items-end justify-between mb-4 gap-2">
           <div>
@@ -40,12 +41,12 @@ export function Kpi({ label, value, hint, tone = "ink", onClick, delta, spark, h
         </div>
         {Icon && <span className="inline-flex items-center justify-center rounded-full" style={{ width: 28, height: 28, background: "#F6EFDC", color: "#A9781F" }}><Icon size={14} /></span>}
       </div>
-      <div className="flex items-end justify-between gap-2 mt-2">
+      <div className="flex flex-wrap items-end justify-between gap-2 mt-2">
         <div>
           <div style={{ color: C.ink, fontFamily: FONT_DISPLAY, fontWeight: 600, fontSize: hero ? 48 : 26, lineHeight: 1.05, letterSpacing: "-0.01em" }}>{value}</div>
           {(chip || hint) && (
             <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-              {chip && <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ background: chip.bg, color: chip.fg }}>{delta.text}</span>}
+              {chip && <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ background: chip.bg, color: chip.fg, whiteSpace: "nowrap" }}>{delta.text}</span>}
               {hint && <span className="text-xs" style={{ color: C.inkSoft }}>{hint}</span>}
             </div>
           )}
@@ -116,4 +117,34 @@ export function PageHeader({ eyebrow, title, help, right }) {
 /** A one-line plain-language note under a card title. */
 export function Help({ children }) {
   return <div className="text-xs -mt-2 mb-3" style={{ color: C.inkSoft }}>{children}</div>;
+}
+
+/** A summary tile with a ring: ring on the left, the plain-language numbers on the right. segs/center feed <Ring/>. */
+export function RingKpi({ label, right, segs, center, value, hint, legend, tone = "ink", onClick, size = 72, font = 19 }) {
+  const Tag = onClick ? "button" : "div";
+  const color = { ink: C.ink, bad: "#A8553E", warn: "#8A5F12", good: "#146B4C" }[tone] || C.ink;
+  return (
+    <Tag onClick={onClick} className={`text-left rounded-2xl p-4 flex flex-col justify-between gap-2 ${onClick ? "hover:shadow-md transition-shadow" : ""}`} style={{ background: C.card, border: `1px solid ${C.line}`, boxShadow: SHADOW, cursor: onClick ? "pointer" : "default", minHeight: 128, minWidth: 0 }}>
+      <div className="flex items-center justify-between text-sm" style={{ color: C.inkSoft, fontWeight: 500 }}><span>{label}</span>{right}</div>
+      <div className="flex items-center gap-4">
+        <Ring segs={segs} center={center} size={size} font={font} stroke={9} />
+        <div className="min-w-0">
+          {value !== undefined && <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 24, lineHeight: 1.1, color: C.ink }}>{value}</div>}
+          {hint && <div className="text-xs mt-0.5" style={{ color: tone === "ink" ? C.inkSoft : color, fontWeight: tone === "ink" ? 400 : 600 }}>{hint}</div>}
+          {legend}
+        </div>
+      </div>
+    </Tag>
+  );
+}
+
+/** A small row of choices (like "This month / 30 days / All time"). options: [[key, label], ...] */
+export function Chips({ options, value, onChange, label }) {
+  return (
+    <div className="flex gap-1 flex-wrap" role="group" aria-label={label}>
+      {options.map(([key, text]) => (
+        <button key={key} type="button" onClick={() => onChange(key)} aria-pressed={value === key} className="px-2.5 py-1 rounded-full text-xs font-medium" style={{ background: value === key ? C.forest : "#EFE8DA", color: value === key ? "white" : C.inkSoft }}>{text}</button>
+      ))}
+    </div>
+  );
 }

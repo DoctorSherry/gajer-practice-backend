@@ -5,7 +5,7 @@
 const { readRange } = require("./_lib/sheets");
 const { verifyRequest } = require("./_lib/auth");
 const { json, errorResponse, corsHeaders, rowsToObjects } = require("./_lib/rows");
-const { loadSettings, setting, numSetting, membershipTiers } = require("./_lib/settings");
+const { loadSettings, setting, numSetting, optSetting, membershipTiers, isAdminEmail } = require("./_lib/settings");
 
 const NUMERIC = [
   "pending_payment_alert_days", "shipment_due_soon_days", "pause_limit_days",
@@ -33,7 +33,7 @@ async function loadJournalLists() {
 exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return { statusCode: 204, headers: corsHeaders(), body: "" };
   try {
-    await verifyRequest(event);
+    const who = await verifyRequest(event);
     if (event.httpMethod !== "GET") return json(405, { error: "Method not allowed" });
     await loadSettings();
 
@@ -42,6 +42,9 @@ exports.handler = async (event) => {
       clinicName: setting("clinic_name"),
     };
     NUMERIC.forEach((k) => { settings[k] = numSetting(k); });
+    // Optional: the practice's monthly revenue goal. Blank in the sheet = no goal ring on the dashboard.
+    const goal = Number(optSetting("monthly_revenue_goal").replace(/[^0-9.]/g, ""));
+    settings.monthly_revenue_goal = goal > 0 ? goal : null;
 
     const warnings = [];
     let paymentMethods = [], discounts = [];
@@ -53,7 +56,9 @@ exports.handler = async (event) => {
       warnings.push(`Payment methods and discounts could not be read from the Transaction Journal: ${err.message}. Check that the sheet is shared with the app's service account.`);
     }
 
-    return json(200, { settings, membership: membershipTiers(), paymentMethods, discounts, warnings });
+    // Who counts as an admin comes from the Settings tab (admin_emails); the list itself is never sent to the browser.
+    const isAdmin = isAdminEmail(who.email);
+    return json(200, { settings, membership: membershipTiers(), paymentMethods, discounts, warnings: isAdmin ? warnings : [], isAdmin });
   } catch (err) {
     return errorResponse(err);
   }

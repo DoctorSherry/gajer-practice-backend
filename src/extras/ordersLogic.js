@@ -184,9 +184,10 @@ export function monthlyRevenue(orders) {
 }
 
 /** Paid revenue grouped by how the patient paid (labels come straight from the sheet). */
-export function revenueByMethod(orders) {
+export function revenueByMethod(orders, since = null) {
   const map = new Map();
   paidPurchases(orders).forEach((o) => {
+    if (since) { const d = parseDate(o.paymentDate); if (!d || d < since) return; }
     const k = o.collectionMethod || "Not recorded";
     if (!map.has(k)) map.set(k, { method: k, revenue: 0, lines: 0 });
     const r = map.get(k); r.revenue += Number(o.patientPrice) || 0; r.lines += 1;
@@ -297,4 +298,49 @@ export function waitingAges(orders, tz, alertDays) {
   const fresh = groups.filter((g) => g.daysWaiting < alertDays);
   const over = groups.filter((g) => g.daysWaiting >= alertDays);
   return { fresh: { n: fresh.length, total: fresh.reduce((n, g) => n + g.total, 0) }, over: { n: over.length, total: over.reduce((n, g) => n + g.total, 0) }, oldest: groups[0] || null };
+}
+
+
+/** Paid revenue per day for the last `weeks` calendar weeks (Monday first), for the "busy days" circles. */
+export function dailyRevenue(orders, tz, weeks = 5) {
+  const today = todayIn(tz);
+  const monday = new Date(today); monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  const first = new Date(monday); first.setDate(monday.getDate() - (weeks - 1) * 7);
+  const byDay = new Map();
+  paidPurchases(orders).forEach((o) => {
+    const d = parseDate(o.paymentDate); if (!d) return;
+    const k = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    byDay.set(k, (byDay.get(k) || 0) + (Number(o.patientPrice) || 0));
+  });
+  const out = [];
+  for (let w = 0; w < weeks; w++) {
+    const row = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(first); d.setDate(first.getDate() + w * 7 + i);
+      const k = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      row.push({ date: d, total: byDay.get(k) || 0, today: d.getTime() === today.getTime(), future: d > today, label: d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) });
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+/** Start date for a "This month / Last 30 days / Last 90 days / All time" button (null = no limit). */
+export function rangeStart(range, tz) {
+  const today = todayIn(tz);
+  if (range === "month") return new Date(today.getFullYear(), today.getMonth(), 1);
+  if (range === "30" || range === "90") return new Date(today.getFullYear(), today.getMonth(), today.getDate() - Number(range));
+  return null;
+}
+export const RANGES = [["month", "This month"], ["30", "30 days"], ["90", "90 days"], ["all", "All time"]];
+
+/** Open orders counted by where they are in the supplier process. */
+export function stageCounts(orders) {
+  const n = (st) => bySupply(orders, st).length;
+  return [
+    { name: "Ready to order", value: n("To order") },
+    { name: "On the way", value: n("In transit") },
+    { name: "Late", value: n("Late") },
+    { name: "Waiting for patient instructions", value: awaitingInstructions(orders).length },
+  ];
 }

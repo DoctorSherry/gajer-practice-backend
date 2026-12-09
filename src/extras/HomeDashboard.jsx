@@ -1,19 +1,33 @@
 import React, { useMemo } from "react";
-import { Wallet, Hourglass, PackageCheck, Percent, AlertCircle, Truck } from "lucide-react";
-import { C, FONT_MONO, FONT_DISPLAY, money } from "../theme";
-import { Card, Kpi, Pill, Empty, PageHeader, Help } from "./ui";
-import { ColumnChart, RankBars, Stages, Sparkline, Meter } from "./charts";
-import { kpis, weeklyRevenue, topPeptides, funnel, pendingPayments, quoteFollowUps, bySupply, awaitingInstructions } from "./ordersLogic";
+import { Wallet, Percent } from "lucide-react";
+import { C, FONT_DISPLAY, FONT_MONO, money } from "../theme";
+import { Card, Kpi, Empty, RingKpi } from "./ui";
+import { AreaChart, Funnel, Ring, Sparkline } from "./charts";
+import { kpis, weeklyRevenue, funnel, pendingPayments, quoteFollowUps, bySupply, awaitingInstructions, dailyRevenue } from "./ordersLogic";
 
+const SHORT = { "Agreed to buy": "Agreed", Paid: "Paid", "Ordered from supplier": "Ordered", Received: "Received", "Instructions sent": "Patient told" };
 const weekLabel = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
+const TAGS = {
+  red: { label: "Urgent", bg: "#F6E2DA", fg: "#A8553E" },
+  amber: { label: "Today", bg: "#F3E7C4", fg: "#8A5F12" },
+  grey: { label: "Soon", bg: "#EAE5DA", fg: "#5E564B" },
+};
+const dot = (color, text) => <div className="flex items-center gap-1.5"><span style={{ width: 8, height: 8, borderRadius: "50%", background: color, display: "inline-block" }} />{text}</div>;
 
-export default function HomeDashboard({ orders, config, loading, onGo, onOpenPatient }) {
+function greeting(tz, name) {
+  let hour = new Date().getHours();
+  try { if (tz) hour = Number(new Date().toLocaleString("en-US", { timeZone: tz, hour: "numeric", hour12: false })) % 24; } catch { /* keep local hour */ }
+  const part = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  return name ? `${part}, ${name}` : part;
+}
+
+export default function HomeDashboard({ orders, config, loading, onGo, onOpenPatient, userName }) {
   const s = config?.settings || {};
   const tz = s.timezone;
   const k = useMemo(() => kpis(orders, tz), [orders, tz]);
   const weeks = useMemo(() => weeklyRevenue(orders, tz, Number(s.dashboard_trend_weeks) || 1), [orders, tz, s.dashboard_trend_weeks]);
-  const top = useMemo(() => topPeptides(orders, 5), [orders]);
   const stages = useMemo(() => funnel(orders), [orders]);
+  const days = useMemo(() => dailyRevenue(orders, tz, 1), [orders, tz]);
   const pending = useMemo(() => pendingPayments(orders, tz, s.pending_payment_alert_days), [orders, tz, s.pending_payment_alert_days]);
   const overdue = pending.filter((g) => g.overdue);
   const follow = useMemo(() => quoteFollowUps(orders, tz, s.quote_follow_up_days), [orders, tz, s.quote_follow_up_days]);
@@ -21,78 +35,94 @@ export default function HomeDashboard({ orders, config, loading, onGo, onOpenPat
   const instr = awaitingInstructions(orders);
 
   const delta = k.lastMonthRevenue > 0 ? Math.round(((k.monthRevenue - k.lastMonthRevenue) / k.lastMonthRevenue) * 100) : null;
+  const goal = s.monthly_revenue_goal || null;
+  const goalFrac = goal ? k.monthRevenue / goal : k.lastMonthRevenue > 0 ? k.monthRevenue / k.lastMonthRevenue : null;
   const attention = [];
-  if (overdue.length) attention.push({ tone: "red", text: `${overdue.length} payment${overdue.length === 1 ? "" : "s"} waiting ${s.pending_payment_alert_days}+ days`, go: "frontdesk" });
-  if (late.length) attention.push({ tone: "red", text: `${late.length} supplier line${late.length === 1 ? "" : "s"} past the expected arrival`, go: "ordering" });
-  if (k.toOrder) attention.push({ tone: "amber", text: `${k.toOrder} paid line${k.toOrder === 1 ? "" : "s"} ready to order`, go: "ordering" });
-  if (instr.length) attention.push({ tone: "amber", text: `${instr.length} patient${instr.length === 1 ? "" : "s"} waiting on instructions`, go: "ordering" });
-  if (follow.length) attention.push({ tone: "grey", text: `${follow.length} quote${follow.length === 1 ? "" : "s"} not followed up for ${s.quote_follow_up_days}+ days`, go: "followups" });
+  if (overdue.length) attention.push({ tone: "red", text: `${overdue.length} payment${overdue.length === 1 ? "" : "s"} waiting ${s.pending_payment_alert_days}+ days`, act: "Collect", go: "frontdesk" });
+  if (late.length) attention.push({ tone: "red", text: `${late.length} supplier order${late.length === 1 ? " is" : "s are"} past the expected date`, act: "Check", go: "ordering" });
+  if (k.toOrder) attention.push({ tone: "amber", text: `${k.toOrder} paid item${k.toOrder === 1 ? "" : "s"} ready to order`, act: "Order", go: "ordering" });
+  if (instr.length) attention.push({ tone: "amber", text: `${instr.length} patient${instr.length === 1 ? "" : "s"} waiting for instructions`, act: "Send", go: "ordering" });
+  if (follow.length) attention.push({ tone: "grey", text: `${follow.length} quote${follow.length === 1 ? "" : "s"} not followed up for ${s.quote_follow_up_days}+ days`, act: "Call", go: "followups" });
 
-  const clinic = s.clinic_name || s.clinicName || "";
   const today = tz ? new Date().toLocaleDateString("en-US", { timeZone: tz, weekday: "long", month: "long", day: "numeric" }) : "";
+  const first = String(userName || "").split(/\s+/)[0];
+  const spark = weeks.map((w) => w.total);
+  const waitingVisits = pending.length;
+  const toGo = goal ? Math.max(goal - k.monthRevenue, 0) : null;
 
   return (
     <div className="flex flex-col gap-4 tgp-tab-content">
-      <PageHeader
-        eyebrow={today || "Today"}
-        title={clinic ? `${clinic} — today` : "Today at a glance"}
-        help="Everything that needs you today, in one place. Tap any box to go straight to it."
-      />
-
-      <div className="grid md:grid-cols-2 gap-3">
+      <div className="flex items-end justify-between flex-wrap gap-2">
         <div>
-          <Kpi
-            className="h-full" hero icon={Wallet} label="Paid this month" value={money(k.monthRevenue)}
-            delta={delta === null ? undefined : { text: `${delta >= 0 ? "+" : ""}${delta}% vs last month`, tone: delta >= 0 ? "good" : "bad" }}
-            hint={delta === null ? "no data for last month" : undefined}
-          >
-            <div className="mt-3">
-              {orders.length === 0 && loading ? <Empty>Loading…</Empty> : (
-                <ColumnChart items={weeks.map((b, i) => ({ key: i, label: weekLabel(b.start), detail: `Week of ${weekLabel(b.start)}`, value: b.total }))} fmt={money} ariaLabel="Paid revenue by week" height={170} />
-              )}
-              <div className="text-xs mt-1" style={{ color: C.inkSoft }}>Paid per week · last {weeks.length} weeks</div>
-            </div>
-          </Kpi>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-        <Kpi icon={Hourglass} label="Waiting for payment" value={money(k.awaitingPayment)} hint={`${k.awaitingPaymentCount} visit${k.awaitingPaymentCount === 1 ? "" : "s"}`} tone={overdue.length ? "bad" : "warn"} onClick={() => onGo("frontdesk")} />
-        <Kpi icon={Truck} label="To order" value={k.toOrder} hint={`${k.inTransit} in transit · ${k.late} late`} tone={k.late ? "bad" : k.toOrder ? "warn" : "ink"} onClick={() => onGo("ordering")} />
-        <Kpi icon={Percent} label="Quotes that became purchases" value={k.conversion === null ? "—" : `${Math.round(k.conversion * 100)}%`} hint={`${k.visitsPurchased} bought · ${k.visitsQuoted} still open`}>
-          {k.conversion !== null && <div className="mt-2"><Meter value={k.conversion} width="100%" /></div>}
-        </Kpi>
-        <Kpi icon={PackageCheck} label="Waiting on instructions" value={instr.length} hint="ordered, patient not told yet" tone={instr.length ? "warn" : "good"} onClick={() => onGo("ordering")} />
+          <div className="text-xs uppercase" style={{ color: C.amber, letterSpacing: "0.1em", fontWeight: 600 }}>{today || "Today"}</div>
+          <div className="text-3xl" style={{ fontFamily: FONT_DISPLAY, fontWeight: 800, letterSpacing: "-0.02em", color: C.ink }}>{greeting(tz, first)}</div>
+          <div className="text-sm mt-0.5" style={{ color: C.inkSoft }}>Here is what needs you today. Tap any card to go straight to it.</div>
         </div>
       </div>
 
-      <div className="grid md:grid-cols-3 gap-4">
-        <Card eyebrow="Needs attention" title={attention.length ? "To do today" : "All clear"} className="md:col-span-1">
-          {attention.length === 0 && <Empty>Nothing needs attention.</Empty>}
-          <div className="flex flex-col gap-1">
-            {attention.map((a, i) => (
-              <button key={i} onClick={() => onGo(a.go)} className="text-left flex items-start gap-2.5 text-sm py-2 px-2 -mx-2 rounded-lg hover:bg-[#F6F1E6]">
-                <Pill tone={a.tone}>{a.tone === "red" ? "urgent" : a.tone === "amber" ? "today" : "soon"}</Pill>
-                <span style={{ color: C.ink }}>{a.text}</span>
-              </button>
-            ))}
+      <div className="gp-grid-4">
+        <Kpi icon={Wallet} label="Paid this month" value={money(k.monthRevenue)}
+          delta={delta === null ? undefined : { text: `${delta >= 0 ? "+" : ""}${delta}% vs last month`, tone: delta >= 0 ? "good" : "bad" }}
+          spark={<Sparkline values={spark} />} />
+        <RingKpi label="Waiting for payment" tone={overdue.length ? "bad" : "ink"} onClick={() => onGo("frontdesk")}
+          segs={[{ frac: waitingVisits ? overdue.length / waitingVisits : 0, color: C.clay }, { frac: waitingVisits ? (waitingVisits - overdue.length) / waitingVisits : 0, color: "#D4B26A" }]}
+          center={waitingVisits} value={money(k.awaitingPayment)} hint={overdue.length ? `${overdue.length} overdue` : "none overdue"} />
+        <RingKpi label="Ready to order" tone={late.length ? "bad" : k.toOrder ? "warn" : "ink"} onClick={() => onGo("ordering")}
+          segs={(() => { const t = k.toOrder + k.inTransit + k.late || 1; return [{ frac: k.toOrder / t, color: "#A9781F" }, { frac: k.inTransit / t, color: "#3A352E" }, { frac: k.late / t, color: C.clay }]; })()}
+          center={k.toOrder}
+          legend={<div className="text-xs mt-0.5 flex flex-col gap-0.5" style={{ color: C.inkSoft }}>{dot("#A9781F", `${k.toOrder} to order`)}{dot("#3A352E", `${k.inTransit} on the way`)}{dot(C.clay, `${k.late} late`)}</div>} />
+        <RingKpi label="Quotes that became purchases" tone="good"
+          segs={[{ frac: k.conversion || 0, color: C.success }]} center={k.conversion === null ? "—" : `${Math.round(k.conversion * 100)}%`} font={15}
+          value={`${k.visitsPurchased} bought`} hint={`${k.visitsQuoted} still open`} />
+      </div>
+
+      <div className="gp-grid-3">
+        <Card className="gp-span-2" eyebrow="Money collected" title="Each week, last 8 weeks"
+          right={<div className="text-xs" style={{ color: C.inkSoft }}>The dot on the right is this week</div>}>
+          {orders.length === 0 && loading ? <Empty>Loading…</Empty> : (
+            <AreaChart items={weeks.map((b, i) => ({ label: weekLabel(b.start), detail: `Week of ${weekLabel(b.start)}`, value: b.total }))} fmt={money} ariaLabel="Paid revenue by week" />
+          )}
+        </Card>
+        <Card eyebrow={goal ? "Monthly goal" : "Compared with last month"} title={goal ? (toGo > 0 ? `${money(toGo)} to go` : "Goal reached") : (goalFrac === null ? "No data yet" : `${Math.round(goalFrac * 100)}% of last month`)}>
+          <div className="flex flex-col items-center gap-3 text-center">
+            <Ring segs={[{ frac: Math.min(goalFrac || 0, 1), color: "#A9781F" }]} center={goalFrac === null ? "—" : `${Math.round(goalFrac * 100)}%`} size={150} stroke={13} font={32} label="Progress this month" />
+            <div className="text-sm" style={{ color: C.inkSoft }}>
+              {goal ? <>of your <b style={{ color: C.ink }}>{money(goal)}</b> goal</> : <>last month: <b style={{ color: C.ink }}>{money(k.lastMonthRevenue)}</b></>}
+              <br />paid today <b style={{ color: C.ink }}>{money(days.flat().find((d) => d.today)?.total || 0)}</b>
+            </div>
           </div>
         </Card>
-        <Card eyebrow="Pipeline" title="Where every purchase is" className="md:col-span-2">
-          <Help>From the patient saying yes to the patient having their instructions.</Help>
-          <Stages stages={stages} />
+      </div>
+
+      <div className="gp-grid-2">
+        <Card eyebrow="Needs attention" title={attention.length ? "To do today" : "All clear"}>
+          {attention.length === 0 ? <div className="text-sm" style={{ color: C.inkSoft }}>Nothing is waiting on you right now.</div> : (
+            <div className="flex flex-col">
+              {attention.map((a, i) => {
+                const t = TAGS[a.tone];
+                return (
+                  <button key={i} onClick={() => (a.go === "followups" ? document.getElementById("gp-followups")?.scrollIntoView({ behavior: "smooth", block: "center" }) : onGo(a.go))} className="flex items-center gap-3 py-3 text-left" style={{ borderTop: i ? `1px solid #EFE9DC` : "none", background: "none" }}>
+                    <span className="text-xs px-2.5 py-1 rounded-full shrink-0" style={{ background: t.bg, color: t.fg, fontWeight: 700, letterSpacing: "0.03em" }}>{t.label.toUpperCase()}</span>
+                    <span className="flex-1 text-sm">{a.text}</span>
+                    <span className="text-sm shrink-0" style={{ color: C.forest, fontWeight: 700 }}>{a.act} →</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+        <Card eyebrow="Pipeline" title="Where every purchase is">
+          <div className="text-xs -mt-2 mb-2" style={{ color: C.inkSoft }}>From the patient saying yes to the patient having their instructions.</div>
+          <Funnel stages={stages.slice(1).map((x) => ({ ...x, label: SHORT[x.label] || x.label }))} />
         </Card>
       </div>
 
-      <div className="grid md:grid-cols-2 gap-4">
-        <Card eyebrow="Best sellers" title="Top peptides by paid revenue">
-          <Help>What patients have actually paid for.</Help>
-          <RankBars rows={top.map((t) => ({ name: t.peptide, value: t.revenue, note: `${t.lines} line${t.lines === 1 ? "" : "s"}` }))} fmt={money} empty="No paid orders yet." />
-        </Card>
-        <Card eyebrow="Follow up" title={`Quotes still open after ${s.quote_follow_up_days || "?"} days`} right={<span id="followups" />}>
-          <Help>Patients who got a quote but haven't decided. A quick call can help.</Help>
-          {follow.length === 0 && <Empty>No quotes waiting on a follow-up.</Empty>}
+      {follow.length > 0 && (
+        <Card eyebrow="Follow up" title={`Quotes still open after ${s.quote_follow_up_days || "?"} days`} right={<span id="gp-followups" />}>
+          <div className="text-xs -mt-2 mb-2" style={{ color: C.inkSoft }}>Patients who got a quote but haven't decided. A quick call can help.</div>
           <div className="flex flex-col">
             {follow.slice(0, 8).map((f) => (
-              <div key={f.visitId} className="flex items-center justify-between gap-3 text-sm py-2" style={{ borderBottom: `1px solid ${C.line}` }}>
+              <div key={f.visitId} className="flex items-center justify-between gap-3 text-sm py-2.5" style={{ borderTop: `1px solid #EFE9DC` }}>
                 <div className="min-w-0">
                   <button className="font-medium hover:underline" onClick={() => onOpenPatient(f.patient)}>{f.patient}</button>
                   <div className="text-xs truncate" style={{ color: C.inkSoft }}>{f.peptides.join(" + ")}</div>
@@ -105,7 +135,7 @@ export default function HomeDashboard({ orders, config, loading, onGo, onOpenPat
             ))}
           </div>
         </Card>
-      </div>
+      )}
     </div>
   );
 }

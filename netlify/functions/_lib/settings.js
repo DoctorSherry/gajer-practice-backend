@@ -76,7 +76,19 @@ function numSetting(key) {
   return n;
 }
 
+/** An optional text setting: "" when the row is missing or empty (never throws). */
+function optSetting(key) {
+  return ((cache && cache.values[key]) || "").toString();
+}
+
+/** True when this signed-in email is listed in the admin_emails setting (comma, semicolon or space separated). Nobody is an admin until the setting lists them. */
+function isAdminEmail(email) {
+  const mail = (email || "").toString().trim().toLowerCase();
+  if (!mail) return false;
+  return optSetting("admin_emails").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean).includes(mail);
+}
+
 const tz = () => setting("timezone");
 const membershipTiers = () => need().membership;
 
-module.exports = { loadSettings, setting, numSetting, tz, membershipTiers };
+module.exports = { loadSettings, setting, optSetting, isAdminEmail, numSetting, tz, membershipTiers };

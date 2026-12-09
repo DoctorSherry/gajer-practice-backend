@@ -5,14 +5,18 @@ import HomeDashboard from "./extras/HomeDashboard";
 import FrontDesk from "./extras/FrontDesk";
 import Ordering from "./extras/Ordering";
 import AssistantChat from "./extras/AssistantChat";
+import Admin from "./extras/Admin";
 import { Strip } from "./extras/ui";
 import { pendingPayments, bySupply } from "./extras/ordersLogic";
 import { C, FONT_DISPLAY, FONT_ACCENT, FONT_BODY, FONT_MONO, money } from "./theme";
 import {
   Search, User, Plus, X, Printer, History as HistoryIcon, Upload,
   ChevronRight, TrendingDown, TrendingUp, Save, Trash2, AlertCircle,
-  FlaskConical, CheckCircle2, RotateCcw, Loader2
+  FlaskConical, CheckCircle2, RotateCcw, Loader2,
+  Home as HomeIcon, ClipboardList, BarChart3, CreditCard, Package, ListChecks, Download, ShieldCheck, LogOut
 } from "lucide-react";
+
+const TAB_ICONS = { home: HomeIcon, search: Search, plan: ClipboardList, customblend: FlaskConical, history: HistoryIcon, insights: BarChart3, frontdesk: CreditCard, ordering: Package, orders: ListChecks, import: Upload, export: Download, admin: ShieldCheck };
 
 /* ---------------------------------------------------------------
    DESIGN TOKENS — pulled from The Gajer Practice brand deck
@@ -697,6 +701,7 @@ export default function GajerPeptideApp() {
   const [authError, setAuthError] = useState("");
   const [catalogError, setCatalogError] = useState("");
   const [catalogSkipped, setCatalogSkipped] = useState([]);
+  const [catalogIssues, setCatalogIssues] = useState({ pensError: null, strikerError: null });
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [appConfig, setAppConfig] = useState(null); // practice settings, membership tiers, payment methods, discounts — all from the sheets
   const [configError, setConfigError] = useState("");
@@ -960,6 +965,7 @@ export default function GajerPeptideApp() {
       setRawVendors(data.vendors || []);
       setRawProtocols(data.protocols || []);
       setCatalogSkipped(data.skipped || []);
+      setCatalogIssues({ pensError: data.pensError || null, strikerError: data.strikerError || null });
       setCatalogError("");
     } catch (err) {
       setCatalogError(err.message);
@@ -1343,6 +1349,8 @@ export default function GajerPeptideApp() {
     }
   }, [patientMode]);
 
+  const isAdmin = !!(appConfig && appConfig.isAdmin) && !patientMode;
+  const adminIssueCount = catalogSkipped.length + (catalogIssues.pensError ? 1 : 0) + (catalogIssues.strikerError ? 1 : 0) + ((appConfig && appConfig.warnings) ? appConfig.warnings.length : 0) + (configError ? 1 : 0);
   function goToTab(key) { setActiveTab(key === "followups" ? "home" : key); }
   function openPatientFromList(id) { loadExistingPatient(id); setActiveTab("history"); }
   const frontDeskCount = useMemo(
@@ -1837,9 +1845,41 @@ export default function GajerPeptideApp() {
     <div style={{ background: C.paper, minHeight: "100%", fontFamily: FONT_BODY, color: C.ink, position: "relative", overflow: "hidden" }} className="w-full">
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@1,500;1,600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+        /* ---- app shell: green sidebar + content ---- */
+        .gp-layout { display: flex; align-items: flex-start; max-width: 1560px; margin: 0 auto; min-height: 100vh; }
+        .gp-side { position: sticky; top: 0; align-self: flex-start; height: 100vh; width: 244px; flex: none; box-sizing: border-box; background: #15392F; color: #D5E4DD; padding: 22px 14px 16px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+        .gp-brand { display: flex; align-items: center; gap: 12px; padding: 0 8px 20px; color: #fff; }
+        .gp-nav { display: flex; flex-direction: column; gap: 3px; }
+        .gp-nav-sep { height: 1px; background: rgba(255,255,255,0.14); margin: 8px 10px; }
+        .app-shell .gp-navbtn { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 12px; font-size: 14px; font-weight: 500; color: #D5E4DD; background: transparent; text-align: left; width: 100%; }
+        .app-shell .gp-navbtn:hover { background: rgba(255,255,255,0.08); filter: none; }
+        .app-shell .gp-navbtn.is-active { background: rgba(255,255,255,0.13); color: #fff; font-weight: 600; box-shadow: inset 3px 0 0 #D4B26A; }
+        .gp-badge { margin-left: auto; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+        .gp-badge-clay { background: #D98C74; color: #fff; }
+        .gp-badge-gold { background: #D4B26A; color: #15392F; }
+        .gp-user { margin-top: auto; padding: 12px; border-radius: 14px; background: rgba(255,255,255,0.08); font-size: 12px; line-height: 1.5; }
+        .app-shell .gp-signout { margin-top: 8px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.25); color: #fff; background: transparent; }
+        .gp-main { flex: 1; min-width: 0; padding: 24px 30px 56px; box-sizing: border-box; }
+        .gp-grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 14px; }
+        .gp-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+        .gp-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+        .gp-span-2 { grid-column: span 2; }
+        @media (max-width: 1000px) { .gp-grid-3, .gp-grid-2 { grid-template-columns: minmax(0, 1fr); } .gp-span-2 { grid-column: auto; } }
+        @media (max-width: 860px) {
+          .gp-layout { flex-direction: column; }
+          .gp-side { position: static; height: auto; width: 100%; padding: 12px; flex-direction: column; overflow: visible; }
+          .gp-brand { padding-bottom: 10px; }
+          .gp-nav { flex-direction: row; flex-wrap: wrap; }
+          .app-shell .gp-navbtn { width: auto; padding: 8px 11px; }
+          .gp-nav-sep { display: none; }
+          .gp-user { margin-top: 8px; }
+          .gp-main { padding: 16px 14px 40px; }
+        }
         @media print {
           .print-hide { display: none !important; }
           .app-shell { background: white !important; }
+          .gp-main { padding: 0 !important; }
+          .gp-layout { display: block !important; }
           .rounded-xl, .rounded-lg, .rounded-md { box-shadow: none !important; }
         }
         input[type=number]::-webkit-inner-spin-button { opacity: 1; }
@@ -1887,53 +1927,93 @@ export default function GajerPeptideApp() {
         }}
       />
 
-      <div className="app-shell max-w-6xl mx-auto px-4 py-5" style={{ position: "relative", zIndex: 1 }}>
-        {/* HEADER */}
-        <div className="print-hide flex items-center justify-between mb-4">
-          <div className="flex items-center gap-3">
+      <div className="app-shell gp-layout" style={{ position: "relative", zIndex: 1 }}>
+        <aside className="gp-side print-hide">
+          <div className="gp-brand">
             <button
               onClick={() => {
                 setPatientMode((v) => !v);
-                if (!patientMode && (["import", "history", "home", "insights", "frontdesk", "ordering", "orders"].includes(activeTab))) setActiveTab("search");
+                if (!patientMode && (["import", "history", "home", "insights", "frontdesk", "ordering", "orders", "admin"].includes(activeTab))) setActiveTab("search");
               }}
-              title="" // intentionally no tooltip/label — discreet by design
+              title=""
               style={{ position: "relative", background: "none", border: "none", padding: 0, cursor: "pointer", lineHeight: 0 }}
             >
-              <img src={LOGO_MARK} alt="The Gajer Practice" className="h-10 w-auto" />
+              <img src={LOGO_MARK} alt="The Gajer Practice" className="h-10 w-auto" style={{ filter: "brightness(0) invert(1)", opacity: 0.92 }} />
               {patientMode && (
-                <span
-                  style={{
-                    position: "absolute", bottom: -1, right: -1, width: 8, height: 8,
-                    borderRadius: "50%", background: C.success, border: `1.5px solid ${C.paper}`,
-                  }}
-                />
+                <span style={{ position: "absolute", bottom: -1, right: -1, width: 8, height: 8, borderRadius: "50%", background: "#6FD6A4", border: "1.5px solid #15392F" }} />
               )}
             </button>
             <div>
-              <div className="text-xl leading-tight" style={{ fontFamily: FONT_DISPLAY, fontWeight: 600, color: C.ink, letterSpacing: "-0.01em" }}>
-                <span style={{ fontFamily: FONT_ACCENT, fontStyle: "italic", fontWeight: 500 }}>The</span> Gajer Practice
-              </div>
-              <div className="text-xs uppercase" style={{ color: C.inkSoft, letterSpacing: "0.08em" }}>Peptide Protocol &amp; Pricing</div>
+              <div style={{ fontFamily: FONT_ACCENT, fontStyle: "italic", fontWeight: 500, fontSize: 14, lineHeight: 1 }}>The</div>
+              <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 16, lineHeight: 1.15, color: "#fff" }}>Gajer Practice</div>
+              <div style={{ fontSize: 9.5, letterSpacing: "0.1em", textTransform: "uppercase", opacity: 0.7, marginTop: 2 }}>Peptide Protocol &amp; Pricing</div>
             </div>
           </div>
-          <div className="flex flex-col items-end gap-1 text-xs" style={{ color: C.inkSoft }}>
+          <nav className="gp-nav" aria-label="Main">
+          {[
+            ["home", "Home"],
+            ["search", "Search & Quote"],
+            ["plan", "Treatment Plan"],
+            ["customblend", "Custom Blend"],
+            ["history", "Patient History"],
+            ["insights", "Insights"],
+            ["frontdesk", "Front Desk"],
+            ["ordering", "Ordering"],
+            ["orders", "All Orders"],
+            ["import", "Import Data"],
+            ["export", "Export"],
+            ["admin", "Admin"],
+          ]
+            .filter(([key]) => !(patientMode && ["history", "import", "orders", "home", "insights", "frontdesk", "ordering"].includes(key)))
+            .filter(([key]) => key !== "admin" || isAdmin)
+            .map(([key, label]) => (
+            <React.Fragment key={key}>
+            {key === "import" && <div className="gp-nav-sep" aria-hidden="true" />}
+            <button
+              onClick={() => setActiveTab(key)}
+              className={`gp-navbtn${activeTab === key ? " is-active" : ""}`}
+              aria-current={activeTab === key ? "page" : undefined}
+            >
+              {(() => { const Icon = TAB_ICONS[key]; return Icon ? <Icon size={17} /> : null; })()}
+              <span>{label}</span>
+              {key === "admin" && adminIssueCount > 0 && (
+                <span className="gp-badge gp-badge-gold">{adminIssueCount}</span>
+              )}
+              {key === "frontdesk" && frontDeskCount > 0 && (
+                <span className="gp-badge gp-badge-clay">{frontDeskCount}</span>
+              )}
+              {key === "ordering" && orderingCount > 0 && (
+                <span className="gp-badge gp-badge-gold">{orderingCount}</span>
+              )}
+              {key === "plan" && planCart.length > 0 && (
+                <span className="gp-badge gp-badge-gold">
+                  {planCart.length}
+                </span>
+              )}
+              {key === "customblend" && blendComponents.length > 0 && (
+                <span className="gp-badge gp-badge-gold">
+                  {blendComponents.length}
+                </span>
+              )}
+            </button>
+            </React.Fragment>
+          ))}
+        </nav>
+          <div className="gp-user">
             {authProfile ? (
-              <div className="flex items-center gap-2">
-                <div className="text-right">
-                  <div className="text-sm font-medium" style={{ color: C.ink }}>{authProfile.name}</div>
-                  <div className="text-xs" style={{ color: C.inkSoft }}>{authProfile.email}</div>
-                </div>
-                <button onClick={signOut} className="text-xs px-2 py-1 rounded-md" style={{ border: `1px solid ${C.line}`, color: C.inkSoft }}>
-                  Sign out
-                </button>
-              </div>
+              <>
+                <div style={{ fontSize: 11, opacity: 0.7 }}>Signed in as</div>
+                <div style={{ color: "#fff", fontWeight: 600, fontSize: 13 }}>{authProfile.name}</div>
+                <div style={{ fontSize: 11, opacity: 0.7, wordBreak: "break-all" }}>{authProfile.email}</div>
+                <button onClick={signOut} className="gp-signout"><LogOut size={13} /> Sign out</button>
+              </>
             ) : (
-              <div id="google-signin-button" />
+              <div style={{ background: "#fff", borderRadius: 8, padding: 4 }}><div id="google-signin-button" /></div>
             )}
-            {authError && <div className="text-xs" style={{ color: C.clay }}>{authError}</div>}
+            {authError && <div style={{ fontSize: 11, color: "#F3B8A6", marginTop: 6 }}>{authError}</div>}
           </div>
-        </div>
-        <div className="print-hide tgp-brand-rule mb-4" />
+        </aside>
+        <div className="gp-main">
 
         {!patientMode && authProfile && (() => {
           const pendingCount = allOrders.filter((o) => o.status === "Missing Payment").length;
@@ -1981,15 +2061,9 @@ export default function GajerPeptideApp() {
             <button onClick={() => { setConfigError(""); setConfigNonce((n) => n + 1); }} className="text-xs px-2 py-1 rounded-md font-medium" style={{ background: C.clay, color: "white" }}>Retry</button>
           </div>
         )}
-        {catalogSkipped.length > 0 && !catalogError && (
-          <div className="print-hide flex items-start gap-2 mb-4 px-3 py-2 rounded-lg text-sm" style={{ background: C.amberSoft, color: C.amber }}>
-            <AlertCircle size={15} className="mt-0.5 shrink-0" />
-            <span>{catalogSkipped.length} row{catalogSkipped.length === 1 ? "" : "s"} in the catalog sheet {catalogSkipped.length === 1 ? "isn't" : "aren't"} shown because the strength couldn't be read as mg: {catalogSkipped.slice(0, 6).join("; ")}{catalogSkipped.length > 6 ? `; and ${catalogSkipped.length - 6} more` : ""}. Add the strength in the sheet (for example "10mg") and reopen the app.</span>
-          </div>
-        )}
         {catalogError && (
           <div className="print-hide flex items-center gap-2 mb-4 px-3 py-2 rounded-lg text-sm" style={{ background: C.claySoft, color: C.clay }}>
-            <AlertCircle size={15} /> Couldn't load your live catalog ({catalogError}) — showing sample data instead.
+            <AlertCircle size={15} /> {isAdmin ? `Couldn't load your live catalog (${catalogError}) — showing sample data instead.` : "Couldn't load the live catalog right now — showing sample data instead. Please tell your admin."}
           </div>
         )}
         {!authProfile && (
@@ -2167,59 +2241,12 @@ export default function GajerPeptideApp() {
           </div>
         )}
 
-        {/* TABS */}
-        <div className="print-hide flex gap-1 mb-5 p-1 rounded-xl flex-wrap" style={{ background: "#EAE3D5", boxShadow: "none" }}>
-          {[
-            ["home", "Home"],
-            ["search", "Search & Quote"],
-            ["plan", "Treatment Plan"],
-            ["customblend", "Custom Blend"],
-            ["history", "Patient History"],
-            ["insights", "Insights"],
-            ["frontdesk", "Front Desk"],
-            ["ordering", "Ordering"],
-            ["orders", "All Orders"],
-            ["import", "Import Data"],
-            ["export", "Export"],
-          ]
-            .filter(([key]) => !(patientMode && ["history", "import", "orders", "home", "insights", "frontdesk", "ordering"].includes(key)))
-            .map(([key, label]) => (
-            <React.Fragment key={key}>
-            <button
-              onClick={() => setActiveTab(key)}
-              className="px-3.5 py-1.5 text-sm font-medium rounded-lg"
-              style={{
-                opacity: activeTab !== key && (key === "import" || key === "export") ? 0.8 : 1,
-                color: activeTab === key ? "white" : C.inkSoft,
-                background: activeTab === key ? C.teal : "transparent",
-                boxShadow: activeTab === key ? "0 2px 6px rgba(58,53,46,0.35)" : "none",
-              }}
-            >
-              {label}
-              {key === "frontdesk" && frontDeskCount > 0 && (
-                <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-xs" style={{ background: activeTab === key ? "rgba(255,255,255,0.25)" : C.claySoft, color: activeTab === key ? "white" : C.clay }}>{frontDeskCount}</span>
-              )}
-              {key === "ordering" && orderingCount > 0 && (
-                <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-xs" style={{ background: activeTab === key ? "rgba(255,255,255,0.25)" : C.amberSoft, color: activeTab === key ? "white" : C.amber }}>{orderingCount}</span>
-              )}
-              {key === "plan" && planCart.length > 0 && (
-                <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-xs" style={{ background: activeTab === key ? "rgba(255,255,255,0.25)" : C.amberSoft, color: activeTab === key ? "white" : C.amber }}>
-                  {planCart.length}
-                </span>
-              )}
-              {key === "customblend" && blendComponents.length > 0 && (
-                <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-xs" style={{ background: activeTab === key ? "rgba(255,255,255,0.25)" : C.amberSoft, color: activeTab === key ? "white" : C.amber }}>
-                  {blendComponents.length}
-                </span>
-              )}
-            </button>
-            </React.Fragment>
-          ))}
-        </div>
-
         {/* ===================== HOME / FRONT DESK / ORDERING ===================== */}
         {activeTab === "home" && !patientMode && (
-          <HomeDashboard orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} />
+          <HomeDashboard orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} userName={authProfile ? authProfile.name : ""} />
+        )}
+        {activeTab === "admin" && isAdmin && (
+          <Admin skipped={catalogSkipped} pensError={catalogIssues.pensError} strikerError={catalogIssues.strikerError} warnings={(appConfig && appConfig.warnings) || []} configError={configError} catalogError={catalogError} loading={catalogLoading} onRecheck={() => { loadCatalog(); setConfigNonce((n) => n + 1); }} />
         )}
         {activeTab === "insights" && !patientMode && (
           <Insights orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} />
@@ -3506,6 +3533,7 @@ export default function GajerPeptideApp() {
             )}
           </div>
         )}
+        </div>
       </div>
 
       {!patientMode && idToken && appConfig && (
