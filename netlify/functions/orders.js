@@ -5,6 +5,7 @@ const { rowsToObjects, json, errorResponse, corsHeaders } = require("./_lib/rows
 
 const { readPauseMap, shiftedShipDate, daysBetween, todayNY } = require("./_lib/pause");
 const { loadSettings, tz, numSetting, membershipTiers } = require("./_lib/settings");
+const { logPaymentToJournal } = require("./_lib/journal");
 
 const ORDERS_RANGE = process.env.ORDERS_RANGE || "Orders";
 const PATIENTS_RANGE = process.env.PATIENTS_RANGE || "Patients";
@@ -430,7 +431,23 @@ exports.handler = async (event) => {
       const lastCol = LAST_COL;
       await updateRange(process.env.APP_DATA_SHEET_ID, `${ORDERS_RANGE}!A${sheetRowNumber}:${lastCol}${sheetRowNumber}`, rowFromFields(updated));
 
+      // Recording a payment also writes the matching Transaction Journal line (so nobody types it twice).
+      // The payment itself is already saved above; if the journal can't be written the screen says so.
+      let journal = null;
+      if (!remove && paymentStatus === "paid" && existing.paymentStatus !== "paid" && updated.type === "purchase" && updated.collectionMethod) {
+        try {
+          const r = await logPaymentToJournal({
+            line: updated, method: updated.collectionMethod, who: doctor.email,
+            dateISO: new Date().toLocaleDateString("en-CA", { timeZone: tz() }),
+          });
+          journal = { logged: true, id: r.record.id };
+        } catch (err) {
+          journal = { logged: false, error: err.message };
+        }
+      }
+
       return json(200, {
+        journal,
         lineId,
         removed: !!remove,
         status: computeStatus(updated),

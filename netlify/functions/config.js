@@ -6,6 +6,7 @@ const { readRange } = require("./_lib/sheets");
 const { verifyRequest } = require("./_lib/auth");
 const { json, errorResponse, corsHeaders, rowsToObjects } = require("./_lib/rows");
 const { loadSettings, setting, numSetting, optSetting, membershipTiers, isAdminEmail } = require("./_lib/settings");
+const { roleOf } = require("./_lib/journal");
 
 const NUMERIC = [
   "pending_payment_alert_days", "shipment_due_soon_days", "pause_limit_days",
@@ -45,6 +46,13 @@ exports.handler = async (event) => {
     // Optional: the practice's monthly revenue goal. Blank in the sheet = no goal ring on the dashboard.
     const goal = Number(optSetting("monthly_revenue_goal").replace(/[^0-9.]/g, ""));
     settings.monthly_revenue_goal = goal > 0 ? goal : null;
+    // How often the open app re-reads the sheets (seconds). Blank or 0 = only on open / return.
+    const refresh = Number(optSetting("auto_refresh_seconds").replace(/[^0-9.]/g, ""));
+    settings.auto_refresh_seconds = refresh >= 15 ? refresh : 0;
+
+    // "Who is online": how often (seconds) the open app checks in. 0 = off (presence_tab blank in Settings).
+    const ping = Number(optSetting("presence_ping_seconds").replace(/[^0-9.]/g, "")) || 60;
+    settings.presence_ping_seconds = optSetting("presence_tab").trim() ? Math.max(15, ping) : 0;
 
     const warnings = [];
     let paymentMethods = [], discounts = [];
@@ -60,7 +68,9 @@ exports.handler = async (event) => {
     const isAdmin = isAdminEmail(who.email);
     // The AI helper is offered only when the key exists on Netlify and the Settings tab says Yes.
     const aiAssistant = !!process.env.GEMINI_API_KEY && /^(yes|y|true|on|1)$/i.test(optSetting("assistant_ai_enabled").trim());
-    return json(200, { settings, membership: membershipTiers(), paymentMethods, discounts, warnings: isAdmin ? warnings : [], isAdmin, aiAssistant });
+    // "restricted" = front-desk-only accounts listed on the journal's StaffAccess tab: they get the sales screens, not the money dashboards or setup lists.
+    const journalRole = await roleOf(who.email);
+    return json(200, { settings, membership: membershipTiers(), paymentMethods, discounts, warnings: isAdmin ? warnings : [], isAdmin, aiAssistant, journalRole });
   } catch (err) {
     return errorResponse(err);
   }

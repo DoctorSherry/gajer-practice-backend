@@ -2,12 +2,11 @@
 // data it already loaded, with patient names swapped for aliases (Patient 1, Patient 2 ...), and
 // this function asks Gemini to answer from that summary only. Nothing is written anywhere.
 // It stays off until BOTH are true: the GEMINI_API_KEY environment variable exists on Netlify, and
-// the Settings tab has assistant_ai_enabled = Yes. The model name comes from assistant_model.
+// the Settings tab has assistant_ai_enabled = Yes. The model comes from assistant_model on the Settings tab.
 const { verifyRequest } = require("./_lib/auth");
 const { json, errorResponse, corsHeaders } = require("./_lib/rows");
 const { loadSettings, optSetting } = require("./_lib/settings");
 
-const DEFAULT_MODEL = "gemini-2.5-flash";
 const MAX_CONTEXT_CHARS = 60000;
 const MAX_QUESTION_CHARS = 1500;
 
@@ -61,7 +60,8 @@ exports.handler = async (event) => {
 
     const notes = optSetting("assistant_notes").trim();
     const system = `${APP_GUIDE}${notes ? `\n\nPractice notes from the Settings tab:\n${clean(notes, 3000)}` : ""}\n\nDATA SNAPSHOT (read-only, taken when the user asked):\n${snapshot || "(none)"}`;
-    const model = (optSetting("assistant_model").trim() || DEFAULT_MODEL).replace(/[^a-zA-Z0-9._-]/g, "");
+    const model = optSetting("assistant_model").trim().replace(/[^a-zA-Z0-9._-]/g, "");
+    if (!model) return json(200, { enabled: true, failed: true, reply: "The AI helper needs a model name: add assistant_model on the Settings tab." });
 
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
