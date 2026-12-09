@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import { Wallet, Percent } from "lucide-react";
 import { C, FONT_DISPLAY, FONT_MONO, money } from "../theme";
-import { Card, Kpi, Empty, RingKpi, Chips } from "./ui";
-import { AreaChart, RankBars, Funnel, Ring, Sparkline } from "./charts";
-import { kpis, weeklyRevenue, topPeptides, funnel, pendingPayments, quoteFollowUps, bySupply, awaitingInstructions, revenueByMethod, rangeStart, RANGES, dailyRevenue } from "./ordersLogic";
+import { Card, Kpi, Empty, RingKpi } from "./ui";
+import { AreaChart, Funnel, Ring, Sparkline } from "./charts";
+import { kpis, weeklyRevenue, funnel, pendingPayments, quoteFollowUps, bySupply, awaitingInstructions, dailyRevenue } from "./ordersLogic";
 
 const SHORT = { "Agreed to buy": "Agreed", Paid: "Paid", "Ordered from supplier": "Ordered", Received: "Received", "Instructions sent": "Patient told" };
 const weekLabel = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
@@ -26,11 +26,8 @@ export default function HomeDashboard({ orders, config, loading, onGo, onOpenPat
   const tz = s.timezone;
   const k = useMemo(() => kpis(orders, tz), [orders, tz]);
   const weeks = useMemo(() => weeklyRevenue(orders, tz, Number(s.dashboard_trend_weeks) || 1), [orders, tz, s.dashboard_trend_weeks]);
-  const top = useMemo(() => topPeptides(orders, 8), [orders]);
   const stages = useMemo(() => funnel(orders), [orders]);
   const days = useMemo(() => dailyRevenue(orders, tz, 1), [orders, tz]);
-  const [range, setRange] = useState("month");
-  const methods = useMemo(() => revenueByMethod(orders, rangeStart(range, tz)), [orders, tz, range]);
   const pending = useMemo(() => pendingPayments(orders, tz, s.pending_payment_alert_days), [orders, tz, s.pending_payment_alert_days]);
   const overdue = pending.filter((g) => g.overdue);
   const follow = useMemo(() => quoteFollowUps(orders, tz, s.quote_follow_up_days), [orders, tz, s.quote_follow_up_days]);
@@ -117,16 +114,6 @@ export default function HomeDashboard({ orders, config, loading, onGo, onOpenPat
         <Card eyebrow="Pipeline" title="Where every purchase is">
           <div className="text-xs -mt-2 mb-2" style={{ color: C.inkSoft }}>From the patient saying yes to the patient having their instructions.</div>
           <Funnel stages={stages.slice(1).map((x) => ({ ...x, label: SHORT[x.label] || x.label }))} />
-        </Card>
-      </div>
-
-      <div className="gp-grid-2">
-        <Card eyebrow="Best sellers" title="Where the money comes from">
-          <RankBars rows={top.slice(0, 6).map((t) => ({ name: t.peptide, value: t.revenue }))} fmt={money} empty="No paid orders yet." />
-        </Card>
-        <Card eyebrow="How patients pay" title="Money by payment method" >
-          <div className="mb-3"><Chips options={RANGES} value={range} onChange={setRange} label="Date range" /></div>
-          <RankBars rows={methods.map((m) => ({ name: m.method, value: m.revenue }))} fmt={money} empty="No payments in this time." />
         </Card>
       </div>
 

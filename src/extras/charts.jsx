@@ -34,14 +34,16 @@ function barPath(x, y, w, h, r) {
  * Column chart over time.  items: [{ key, label, value, detail? }]
  * Hovering (or keyboard-focusing) a column shows its full value; the last column is the accent.
  */
-export function ColumnChart({ items, fmt, ariaLabel, height = 190 }) {
+export function ColumnChart({ items, fmt, ariaLabel, height = 190, cats = false, strong = null, soft = null }) {
   const [hover, setHover] = useState(null);
-  const W = 620, padL = 44, padR = 8, padT = 14, padB = 26;
+  const W = cats ? 400 : 620, padL = 44, padR = 8, padT = 18, padB = 28;
   const H = height;
   const max = Math.max(0, ...items.map((i) => i.value));
   const { top, ticks } = niceScale(max, 4);
   const slot = (W - padL - padR) / Math.max(items.length, 1);
-  const bw = Math.min(24, slot * 0.6);
+  const bw = Math.min(cats ? 54 : 24, slot * 0.6);
+  const cStrong = strong || GOLD.strong, cSoft = soft || GOLD.soft;
+  const trim = (t) => (t.length > (slot > 90 ? 14 : 9) ? `${t.slice(0, slot > 90 ? 13 : 8)}…` : t);
   const y = (v) => padT + (H - padT - padB) * (1 - v / top);
   const maxIdx = items.findIndex((i) => i.value === max && max > 0);
   const lastIdx = items.length - 1;
@@ -58,17 +60,17 @@ export function ColumnChart({ items, fmt, ariaLabel, height = 190 }) {
         {items.map((it, i) => {
           const cx = padL + slot * i + slot / 2;
           const h = Math.max(0, (H - padT - padB) * (it.value / top));
-          const isLast = i === lastIdx;
+          const isLast = cats ? i === maxIdx : i === lastIdx;
           const active = hover === i;
           return (
             <g key={it.key ?? i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} tabIndex={0} role="img" aria-label={`${it.label}: ${fmt(it.value)}`} style={{ outline: "none", cursor: "default" }}>
               <rect x={padL + slot * i} y={padT} width={slot} height={H - padT - padB} fill="transparent" />
-              {it.value > 0 && <path d={barPath(cx - bw / 2, y(it.value), bw, h, 4)} fill={isLast || active ? GOLD.strong : GOLD.soft} />}
+              {it.value > 0 && <path d={barPath(cx - bw / 2, y(it.value), bw, h, 4)} fill={isLast || active ? cStrong : cSoft} />}
               {it.value === 0 && <rect x={cx - bw / 2} y={H - padB - 2} width={bw} height={2} rx="1" fill={C.line} />}
-              {(i === maxIdx || isLast) && it.value > 0 && (
+              {(cats || i === maxIdx || isLast) && it.value > 0 && (
                 <text x={cx} y={y(it.value) - 6} textAnchor="middle" fontSize="10" fontWeight="600" fill={C.ink} style={{ fontFamily: FONT_MONO }}>{compact(it.value)}</text>
               )}
-              <text x={cx} y={H - 8} textAnchor="middle" fontSize="10" fill={isLast ? C.ink : C.inkSoft} fontWeight={isLast ? 600 : 400}>{it.label}</text>
+              <text x={cx} y={H - 8} textAnchor="middle" fontSize="10" fill={isLast ? C.ink : C.inkSoft} fontWeight={isLast ? 600 : 400}>{cats ? trim(String(it.label)) : it.label}</text>
             </g>
           );
         })}

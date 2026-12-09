@@ -2,16 +2,15 @@ import React, { useMemo, useState } from "react";
 import { BarChart3, Stethoscope, Truck, Users, Wallet, CalendarDays, Receipt, CreditCard, Clock, Package } from "lucide-react";
 import { C, FONT_DISPLAY, FONT_MONO, money } from "../theme";
 import { Card, Kpi, Pill, Empty, PageHeader, Help, RingKpi, Chips } from "./ui";
-import { AreaChart, DonutLegend, RankBars, Funnel, Ring, Sparkline, Initials } from "./charts";
+import { AreaChart, ColumnChart, Ring, Initials } from "./charts";
 import {
   monthlyRevenue, monthLabel, revenueByMethod, salesSummary, doctorStats, supplyStats, patientStats,
-  weeklyRevenue, topPeptides, kpis, waitingAges, funnel, rangeStart, RANGES, stageCounts,
+  topPeptides, rangeStart, RANGES,
 } from "./ordersLogic";
 
 const pct = (n) => (n === null || n === undefined ? "—" : `${Math.round(n * 100)}%`);
 const days = (n) => (n === null || n === undefined ? "—" : `${n.toFixed(1)} days`);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
-const SHORT = { "Agreed to buy": "Agreed", Paid: "Paid", "Ordered from supplier": "Ordered", Received: "Received", "Instructions sent": "Patient told" };
 
 const VIEWS = [
   ["sales", "Sales", BarChart3, "How much has been paid, when, and how."],
@@ -27,22 +26,14 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient 
 
   const sales = useMemo(() => salesSummary(orders, tz), [orders, tz]);
   const months = useMemo(() => monthlyRevenue(orders), [orders]);
-  const weeks = useMemo(() => weeklyRevenue(orders, tz, Number(s.dashboard_trend_weeks) || 1), [orders, tz, s.dashboard_trend_weeks]);
   const [range, setRange] = useState("all");
   const methods = useMemo(() => revenueByMethod(orders, rangeStart(range, tz)), [orders, tz, range]);
-  const stagesNow = useMemo(() => stageCounts(orders), [orders]);
   const top = useMemo(() => topPeptides(orders, 8), [orders]);
-  const k = useMemo(() => kpis(orders, tz), [orders, tz]);
   const docs = useMemo(() => doctorStats(orders), [orders]);
   const sup = useMemo(() => supplyStats(orders, tz), [orders, tz]);
   const pat = useMemo(() => patientStats(orders, tz, Number(s.shipment_due_soon_days) || 0), [orders, tz, s.shipment_due_soon_days]);
-  const ages = useMemo(() => waitingAges(orders, tz, Number(s.pending_payment_alert_days) || 0), [orders, tz, s.pending_payment_alert_days]);
-  const stages = useMemo(() => funnel(orders), [orders]);
 
-  const delta = k.lastMonthRevenue > 0 ? Math.round(((k.monthRevenue - k.lastMonthRevenue) / k.lastMonthRevenue) * 100) : null;
   const current = VIEWS.find((v) => v[0] === view);
-  const waitingTotal = docs.reduce((n, d) => n + d.waiting, 0);
-  const owed = ages.over.total + ages.fresh.total;
 
   return (
     <div className="flex flex-col gap-4 tgp-tab-content">
@@ -61,29 +52,23 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient 
       {orders.length > 0 && view === "sales" && (
         <>
           <div className="gp-grid-4">
-            <Kpi icon={Wallet} label="Paid this month" value={money(k.monthRevenue)} delta={delta === null ? undefined : { text: `${delta >= 0 ? "+" : ""}${delta}% vs last month`, tone: delta >= 0 ? "good" : "bad" }} spark={<Sparkline values={weeks.map((w) => w.total)} />} />
+            <Kpi icon={Receipt} label="Paid this year" value={money(sales.yearRevenue)} hint="since January 1" />
+            <Kpi icon={Wallet} label="Paid, all time" value={money(sales.allTimeRevenue)} hint={`across ${plural(sales.paidVisits, "paid visit")}`} />
+            <Kpi icon={CreditCard} label="Average visit" value={sales.avgVisit === null ? "—" : money(sales.avgVisit)} hint="what a paid visit is worth" />
             <Kpi icon={CalendarDays} label="Paid today" value={money(sales.todayRevenue)} hint={plural(sales.todayLines, "line")} tone={sales.todayLines ? "good" : "ink"} />
-            <Kpi icon={Receipt} label="Paid this year" value={money(sales.yearRevenue)} hint={`all time ${money(sales.allTimeRevenue)}`} />
-            <Kpi icon={CreditCard} label="Average visit" value={sales.avgVisit === null ? "—" : money(sales.avgVisit)} hint={`across ${plural(sales.paidVisits, "paid visit")}`} />
           </div>
-          <div className="gp-grid-3">
-            <Card className="gp-span-2" eyebrow="Month by month" title="Money collected">
-              <Help>Each point is one calendar month. The dot on the right is the latest month.</Help>
-              <AreaChart items={months.map((b, i) => ({ label: monthLabel(b.start), detail: b.start.toLocaleDateString("en-US", { month: "long", year: "numeric" }), value: b.total }))} fmt={money} ariaLabel="Paid revenue by month" />
+          <Card eyebrow="Month by month" title="Money collected">
+            <Help>Each point is one calendar month. The dot on the right is the latest month.</Help>
+            <AreaChart items={months.map((b) => ({ label: monthLabel(b.start), detail: b.start.toLocaleDateString("en-US", { month: "long", year: "numeric" }), value: b.total }))} fmt={money} ariaLabel="Paid revenue by month" />
+          </Card>
+          <div className="gp-grid-2">
+            <Card eyebrow="Best sellers" title="Top peptides by paid revenue">
+              {top.length === 0 ? <Empty>No paid orders yet.</Empty> : <ColumnChart cats height={230} items={top.slice(0, 7).map((t) => ({ label: t.peptide, detail: t.peptide, value: t.revenue }))} fmt={money} ariaLabel="Paid revenue by peptide" />}
             </Card>
             <Card eyebrow="How patients pay" title="By payment method">
               <div className="mb-3"><Chips options={RANGES} value={range} onChange={setRange} label="Date range" /></div>
-              <RankBars rows={methods.map((m) => ({ name: m.method, value: m.revenue, note: plural(m.lines, "item") }))} fmt={money} empty="No payments in this time." />
+              {methods.length === 0 ? <Empty>No payments in this time.</Empty> : <ColumnChart cats height={198} strong={C.success} soft="#8DBBA8" items={methods.slice(0, 7).map((m) => ({ label: m.method, detail: `${m.method} · ${plural(m.lines, "item")}`, value: m.revenue }))} fmt={money} ariaLabel="Paid revenue by payment method" />}
               <Help>"Not recorded" means the payment was taken before methods were tracked.</Help>
-            </Card>
-          </div>
-          <div className="gp-grid-2">
-            <Card eyebrow="Best sellers" title="Top peptides by paid revenue">
-              <RankBars rows={top.map((t) => ({ name: t.peptide, value: t.revenue }))} fmt={money} empty="No paid orders yet." />
-            </Card>
-            <Card eyebrow="Where orders are now" title="Open orders by stage">
-              <Help>How many items are waiting at each step of the supplier process.</Help>
-              <RankBars rows={stagesNow} fmt={(n) => String(n)} empty="Nothing open." />
             </Card>
           </div>
         </>
@@ -94,8 +79,7 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient 
           <div className="gp-grid-4">
             <Kpi icon={Stethoscope} label="Doctors with activity" value={docs.length} />
             <Kpi icon={Wallet} label="Top by paid revenue" value={docs[0] && docs[0].revenue > 0 ? docs[0].doctor : "—"} hint={docs[0] && docs[0].revenue > 0 ? money(docs[0].revenue) : "no paid orders yet"} tone="good" />
-            <RingKpi label="Quotes that became purchases" tone="good" segs={[{ frac: k.conversion || 0, color: C.success }]} center={k.conversion === null ? "—" : pct(k.conversion)} font={15} hint="whole practice" />
-            <Kpi icon={Clock} label="Waiting to be paid" value={money(waitingTotal)} tone={waitingTotal ? "warn" : "ink"} onClick={() => onGo("frontdesk")} />
+            <Kpi icon={Receipt} label="Quotes waiting for a decision" value={docs.reduce((n, d) => n + d.openQuotes, 0)} hint="see Home for who to call" />
           </div>
           <Card eyebrow="Doctors" title="Who is quoting, selling and collecting">
             <Help>"Open quotes" are quotes still waiting for a decision. Once a patient says yes, the visit moves to "Purchases".</Help>
@@ -128,20 +112,11 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient 
               </table>
             </div>
           </Card>
-          <Card eyebrow="Share of sales" title="Paid revenue by doctor">
-            <DonutLegend rows={docs.map((d) => ({ name: d.doctor, value: d.revenue }))} fmt={money} empty="No paid orders yet." />
-          </Card>
         </>
       )}
 
       {orders.length > 0 && view === "supply" && (
         <>
-          <div className="gp-grid-4">
-            <Kpi icon={Package} label="Ready to order" value={sup.toOrder} hint="paid, not yet ordered" tone={sup.toOrder ? "warn" : "ink"} onClick={() => onGo("ordering")} />
-            <Kpi icon={Truck} label="On the way" value={sup.inTransit} hint={sup.oldestOut ? `oldest ordered ${plural(sup.oldestOut.daysOut, "day")} ago` : undefined} />
-            <Kpi icon={Clock} label="Running late" value={sup.late} hint="past the expected date" tone={sup.late ? "bad" : "good"} onClick={() => onGo("ordering")} />
-            <Kpi icon={Package} label="Delivered" value={sup.received} tone="good" />
-          </div>
           <div className="gp-grid-3">
             <Card eyebrow="Supplier" title="How reliable is delivery?">
               <div className="flex flex-col gap-4">
@@ -170,7 +145,6 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient 
               {sup.withoutCost > 0 && <div className="flex items-center gap-2 text-sm mt-3"><Pill tone="amber">tip</Pill> {plural(sup.withoutCost, "ordered line")} {sup.withoutCost === 1 ? "has" : "have"} no cost entered yet.</div>}
             </Card>
           </div>
-          <Card eyebrow="Pipeline" title="Where every purchase is"><Funnel stages={stages.slice(1).map((x) => ({ ...x, label: SHORT[x.label] || x.label }))} /></Card>
         </>
       )}
 
@@ -179,7 +153,6 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient 
           <div className="gp-grid-4">
             <Kpi icon={Users} label="Patients who bought" value={pat.buyers} hint={`${pat.patientsWithOrders} with any order`} />
             <RingKpi label="Came back to buy again" tone="good" segs={[{ frac: pat.buyers ? pat.repeatBuyers / pat.buyers : 0, color: C.success }]} center={pat.repeatBuyers} hint={pat.buyers ? `${pct(pat.repeatBuyers / pat.buyers)} of buyers` : undefined} />
-            <Kpi icon={Clock} label="Owe a payment" value={ages.over.n + ages.fresh.n} hint={`${money(owed)}${ages.over.n ? ` · ${ages.over.n} overdue` : ""}`} tone={ages.over.n ? "bad" : "warn"} onClick={() => onGo("frontdesk")} />
             <Kpi icon={Truck} label="Shipments due soon" value={pat.shipmentsDueSoon} hint={`${plural(pat.membershipPatients, "patient")} on a shipping plan`} tone={pat.shipmentsDueSoon ? "warn" : "ink"} onClick={() => onGo("orders")} />
           </div>
           <div className="gp-grid-2">
