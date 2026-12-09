@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import Papa from "papaparse";
 import Insights from "./extras/Insights";
 import HomeDashboard from "./extras/HomeDashboard";
 import FrontDesk from "./extras/FrontDesk";
@@ -8,7 +7,7 @@ import AssistantChat from "./extras/AssistantChat";
 import Admin from "./extras/Admin";
 import PeptideOps from "./extras/PeptideOps";
 import { Strip, Chips, Pager, PAGE_SIZE } from "./extras/ui";
-import { pendingPayments, bySupply } from "./extras/ordersLogic";
+import { pendingPayments, bySupply, prettyPeptide } from "./extras/ordersLogic";
 import { C, FONT_DISPLAY, FONT_ACCENT, FONT_BODY, FONT_MONO, money } from "./theme";
 import {
   Search, User, Plus, X, Printer, History as HistoryIcon, Upload,
@@ -34,55 +33,6 @@ const LOGO_FULL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAtAAAAE1CAYAAAD
 const API_BASE = "/api";
 const GOOGLE_CLIENT_ID = "41336479862-bokl63btclq773c42i0ngju7gonqp9p2.apps.googleusercontent.com";
 
-/* ---------------------------------------------------------------
-   SAMPLE DATA — placeholder set standing in for the real vendor
-   catalog / protocol sheet, replaceable via the Import Data tab.
---------------------------------------------------------------- */
-const SAMPLE_VENDORS = [
-  { name: "BPC-157", format: "Vial", strengthMg: 5, wholesalePrice: 85 },
-  { name: "BPC-157", format: "Vial (Lyophilized)", strengthMg: 10, wholesalePrice: 140 },
-  { name: "BPC-157", format: "Nasal Spray", strengthMg: 5, wholesalePrice: 150 },
-  { name: "TB-500", format: "Vial", strengthMg: 5, wholesalePrice: 95 },
-  { name: "TB-500", format: "Vial", strengthMg: 10, wholesalePrice: 170 },
-  { name: "CJC-1295/Ipamorelin", format: "Vial", strengthMg: 5, wholesalePrice: 120 },
-  { name: "CJC-1295/Ipamorelin", format: "Vial", strengthMg: 10, wholesalePrice: 210 },
-  { name: "Melanotan 2", format: "Vial", strengthMg: 10, wholesalePrice: 60 },
-  { name: "Melanotan 2", format: "Nasal Spray", strengthMg: 10, wholesalePrice: 90 },
-  { name: "MOTS-c", format: "Vial", strengthMg: 5, wholesalePrice: 100 },
-  { name: "MOTS-c", format: "Vial", strengthMg: 10, wholesalePrice: 180 },
-  { name: "Sermorelin", format: "Vial", strengthMg: 5, wholesalePrice: 70 },
-  { name: "Sermorelin", format: "Vial", strengthMg: 8, wholesalePrice: 105 },
-  { name: "Ipamorelin", format: "Vial", strengthMg: 5, wholesalePrice: 65 },
-  { name: "Thymosin Alpha-1", format: "Vial", strengthMg: 10, wholesalePrice: 150 },
-  { name: "Tesamorelin", format: "Vial", strengthMg: 5, wholesalePrice: 130 },
-  { name: "Tesamorelin", format: "Vial", strengthMg: 10, wholesalePrice: 220 },
-  { name: "PT-141", format: "Vial", strengthMg: 10, wholesalePrice: 110 },
-  { name: "DSIP", format: "Vial", strengthMg: 5, wholesalePrice: 80 },
-  { name: "Epithalon", format: "Vial", strengthMg: 10, wholesalePrice: 60 },
-  { name: "Epithalon", format: "Vial", strengthMg: 50, wholesalePrice: 250 },
-  { name: "GHK-Cu", format: "Vial", strengthMg: 50, wholesalePrice: 90 },
-  { name: "GHK-Cu", format: "Cream", strengthMg: 50, wholesalePrice: 130 },
-  { name: "Semaglutide", format: "Pen", strengthMg: 2, wholesalePrice: 220 },
-  { name: "Kisspeptin-10", format: "Vial", strengthMg: 5, wholesalePrice: 95 },
-];
-
-const SAMPLE_PROTOCOLS = [
-  { name: "BPC-157", doseMg: 0.25, freqPerWeek: 7, durationWeeks: 4 },
-  { name: "TB-500", doseMg: 2, freqPerWeek: 2, durationWeeks: 4 },
-  { name: "CJC-1295/Ipamorelin", doseMg: 0.3, freqPerWeek: 7, durationWeeks: 8 },
-  { name: "Melanotan-2", doseMg: 0.5, freqPerWeek: 3, durationWeeks: 6 },
-  { name: "MOTS-c", doseMg: 2.5, freqPerWeek: 2, durationWeeks: 6 },
-  { name: "Sermorelin", doseMg: 0.3, freqPerWeek: 7, durationWeeks: 4 },
-  { name: "Ipamorelin", doseMg: 0.3, freqPerWeek: 7, durationWeeks: 4 },
-  { name: "Thymosin Alpha-1", doseMg: 1.5, freqPerWeek: 2, durationWeeks: 4 },
-  { name: "Tesamorelin", doseMg: 2, freqPerWeek: 7, durationWeeks: 4 },
-  { name: "PT-141", doseMg: 1.75, freqPerWeek: 2, durationWeeks: 4 },
-  { name: "DSIP", doseMg: 0.2, freqPerWeek: 7, durationWeeks: 4 },
-  { name: "Epithalon", doseMg: 5, freqPerWeek: 5, durationWeeks: 2 },
-  { name: "GHK-Cu", doseMg: 2, freqPerWeek: 3, durationWeeks: 6 },
-  { name: "Semaglutide", doseMg: 0.5, freqPerWeek: 1, durationWeeks: 12 },
-  { name: "Kisspeptin-10", doseMg: 1, freqPerWeek: 3, durationWeeks: 4 },
-];
 
 /* ---------------------------------------------------------------
    HELPERS
@@ -694,8 +644,8 @@ function SectionTitle({ eyebrow, title, right }) {
    MAIN APP
 --------------------------------------------------------------- */
 export default function GajerPeptideApp() {
-  const [rawVendors, setRawVendors] = useState(SAMPLE_VENDORS);
-  const [rawProtocols, setRawProtocols] = useState(SAMPLE_PROTOCOLS);
+  const [rawVendors, setRawVendors] = useState([]);
+  const [rawProtocols, setRawProtocols] = useState([]);
   const peptideDatabase = useMemo(() => buildDatabase(rawVendors, rawProtocols), [rawVendors, rawProtocols]);
 
   const [idToken, setIdToken] = useState(null);
@@ -794,7 +744,6 @@ export default function GajerPeptideApp() {
     protocol: true, vendor: true, perMg: true, office: true, patient: true,
   });
 
-  const [importStatus, setImportStatus] = useState({ vendors: null, protocols: null });
 
   tokenRef.current = idToken;
 
@@ -1601,8 +1550,13 @@ export default function GajerPeptideApp() {
     };
   }
 
+  // A course with no dose, frequency or length is 0 mg and $0: it must not become an order line.
+  const emptyCourseMsg = "This course is 0 mg. Enter a dose, how often and for how long first.";
+  const isEmptyCourse = (line) => line && line.type !== "blend" && !(Number(line.totalMg) > 0) && !(Number(line.flatOverride) > 0);
+
   function addToPlan() {
     if (!selectedPeptide || !selectedVendor) return;
+    if (isEmptyCourse(currentLineSnapshot(false))) { showToast(emptyCourseMsg); return; }
     setPlanCart((prev) => [...prev, { ...currentLineSnapshot(false), lineId: uid(), type: "single" }]);
   }
 
@@ -1684,11 +1638,13 @@ export default function GajerPeptideApp() {
 
   async function saveSingleQuote() {
     if (!selectedPeptide || !selectedVendor || !activePatientId) return;
+    if (isEmptyCourse(currentLineSnapshot(false))) { showToast(emptyCourseMsg); return; }
     await saveRecord({ type: "single", status: recordStatus, lines: applyShipping([currentLineSnapshot()], shippingOptions()), totalOffice: officeCost, totalPatient: patientCost });
   }
 
   async function savePlanQuote() {
     if (!planCart.length || !activePatientId) return;
+    if (planCart.some(isEmptyCourse)) { showToast("One line in this plan is 0 mg. Remove it or fill in its dose first."); return; }
     let lines = flattenPlanCartForSave(planCart, planTier);
     if (planDiscountResult.off > 0) {
       // spread the discount across the lines so each order row shows what was really charged
@@ -1827,37 +1783,6 @@ export default function GajerPeptideApp() {
     return peptideDatabase.filter((p) => !blendComponents.some((c) => c.key === p.key) && (!q || p.displayName.toLowerCase().includes(q)));
   }, [peptideDatabase, blendComponents, blendComponentQuery]);
 
-  /* ---------- CSV import ---------- */
-  function handleVendorFile(file) {
-    if (!file) return;
-    Papa.parse(file, {
-      header: true,
-      skipEmptyLines: true,
-      complete: (results) => {
-        const rows = results.data.map(parseVendorRow).filter((r) => r.name && r.strengthMg > 0 && r.wholesalePrice > 0);
-        setRawVendors(rows);
-        setImportStatus((s) => ({ ...s, vendors: `${rows.length} vendor listings loaded from "${file.name}"` }));
-      },
-    });
-  }
-  function handleProtocolFile(file) {
-    if (!file) return;
-    Papa.parse(file, {
-      header: true,
-      skipEmptyLines: true,
-      complete: (results) => {
-        const rows = results.data.map(parseProtocolRow).filter((r) => r.name);
-        setRawProtocols(rows);
-        setImportStatus((s) => ({ ...s, protocols: `${rows.length} protocols loaded from "${file.name}"` }));
-      },
-    });
-  }
-  function resetSampleData() {
-    setRawVendors(SAMPLE_VENDORS);
-    setRawProtocols(SAMPLE_PROTOCOLS);
-    setImportStatus({ vendors: null, protocols: null });
-  }
-
   const unmatchedProtocolOnly = peptideDatabase.filter((p) => p.protocol && p.vendors.length === 0);
   const unmatchedVendorOnly = peptideDatabase.filter((p) => !p.protocol && p.vendors.length > 0);
 
@@ -1995,7 +1920,7 @@ export default function GajerPeptideApp() {
             ["insights", "Insights"],
             ["frontdesk", "Front Desk"],
             ["orders", "Orders"],
-            ["import", "Import Data"],
+            ["import", "Catalog"],
             ["export", "Export"],
             ["admin", "Admin"],
           ]
@@ -2058,7 +1983,7 @@ export default function GajerPeptideApp() {
         )}
         {catalogError && (
           <div className="print-hide flex items-center gap-2 mb-4 px-3 py-2 rounded-lg text-sm" style={{ background: C.claySoft, color: C.clay }}>
-            <AlertCircle size={15} /> {isAdmin ? `Couldn't load your live catalog (${catalogError}) — showing sample data instead.` : "Couldn't load the live catalog right now — showing sample data instead. Please tell your admin."}
+            <AlertCircle size={15} /> {isAdmin ? `Couldn't load the price list (${catalogError}). Quotes are paused until it loads.` : "Couldn't load the price list right now, so quotes are paused. Please tell your admin."}
           </div>
         )}
         {!authProfile && (
@@ -2349,7 +2274,7 @@ export default function GajerPeptideApp() {
                   )}
                   {selectedPeptide.vendors.length === 0 && (
                     <div className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm" style={{ background: C.claySoft, color: C.clay }}>
-                      <AlertCircle size={15} /> No vendor pricing found for this peptide — check the Import Data tab.
+                      <AlertCircle size={15} /> No vendor pricing found for this peptide — check the vendor price sheet.
                     </div>
                   )}
 
@@ -3136,7 +3061,7 @@ export default function GajerPeptideApp() {
             <div className="mb-4">
               {(() => {
                 const live = allOrders.filter((o) => o.type === "purchase");
-                const paid = live.filter((o) => o.paymentStatus === "paid");
+                const paid = live.filter((o) => o.paymentStatus === "paid" && !/^\s*(no charge|not collected)/i.test(String(o.collectionMethod || "")));
                 const unpaid = live.filter((o) => o.paymentStatus !== "paid");
                 const sum = (rows) => rows.reduce((n, o) => n + (Number(o.patientPrice) || 0), 0);
                 return (
@@ -3233,7 +3158,7 @@ export default function GajerPeptideApp() {
                                 {o.patient}
                               </button>
                             </td>
-                            <td className="px-2 py-2 text-xs" style={{ color: C.inkSoft, maxWidth: 220 }}>{o.peptide}</td>
+                            <td className="px-2 py-2 text-xs" style={{ color: C.inkSoft, maxWidth: 220 }}>{prettyPeptide(o.peptide)}</td>
                             <td className="px-2 py-2 text-xs font-medium" style={{ fontFamily: FONT_MONO }}>{money(o.patientPrice)}</td>
                             <td className="px-2 py-2">
                               {o.type === "purchase" ? (
@@ -3398,35 +3323,19 @@ export default function GajerPeptideApp() {
         {activeTab === "import" && (
           <div className="flex flex-col gap-4 tgp-tab-content">
             <div className="rounded-xl p-4" style={{ background: C.card, border: `1px solid ${C.line}` }}>
-              <SectionTitle eyebrow="Data" title="Import your real catalog" />
+              <SectionTitle
+                eyebrow="Data"
+                title="Price list and protocols"
+                right={<button onClick={loadCatalog} disabled={catalogLoading} className="text-xs px-3 py-1.5 rounded-md disabled:opacity-50" style={{ border: `1px solid ${C.line}`, color: C.tealDark }}>{catalogLoading ? "Reloading…" : "Reload now"}</button>}
+              />
               <p className="text-sm mb-4" style={{ color: C.inkSoft }}>
-                Export your vendor pricing sheet and protocol sheet as CSV, then upload them here. Peptide names don't need to match
-                exactly between the two files — punctuation and spacing differences (like "Melanotan-2" vs "Melanotan 2") are
-                matched automatically.
+                Prices and doses come straight from your Google Sheets and load every time the app opens. To change one, edit the sheet, then tap Reload now.
               </p>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="p-3 rounded-lg" style={{ border: `1px dashed ${C.line}` }}>
-                  <div className="text-sm font-medium mb-1">Vendor pricing CSV</div>
-                  <div className="text-xs mb-2" style={{ color: C.inkSoft }}>Columns: product name, format, strength (mg), wholesale price</div>
-                  <label className="flex items-center gap-2 px-3 py-2 rounded-md text-sm cursor-pointer w-fit" style={{ background: C.tealSoft, color: C.tealDark }}>
-                    <Upload size={14} /> Choose file
-                    <input type="file" accept=".csv" className="hidden" onChange={(e) => handleVendorFile(e.target.files[0])} />
-                  </label>
-                  {importStatus.vendors && <div className="text-xs mt-2" style={{ color: C.teal }}>{importStatus.vendors}</div>}
-                </div>
-                <div className="p-3 rounded-lg" style={{ border: `1px dashed ${C.line}` }}>
-                  <div className="text-sm font-medium mb-1">Protocol CSV</div>
-                  <div className="text-xs mb-2" style={{ color: C.inkSoft }}>Columns: product name, dose (mg), frequency/week, duration (weeks)</div>
-                  <label className="flex items-center gap-2 px-3 py-2 rounded-md text-sm cursor-pointer w-fit" style={{ background: C.tealSoft, color: C.tealDark }}>
-                    <Upload size={14} /> Choose file
-                    <input type="file" accept=".csv" className="hidden" onChange={(e) => handleProtocolFile(e.target.files[0])} />
-                  </label>
-                  {importStatus.protocols && <div className="text-xs mt-2" style={{ color: C.teal }}>{importStatus.protocols}</div>}
-                </div>
-              </div>
-              <button onClick={resetSampleData} className="mt-4 text-xs px-3 py-1.5 rounded-md" style={{ border: `1px solid ${C.line}`, color: C.inkSoft }}>
-                Reset to sample data
-              </button>
+              <Strip items={[
+                { label: "Peptides", value: peptideDatabase.length, hint: "available to quote" },
+                { label: "Vendor listings", value: rawVendors.length, hint: "with a price" },
+                { label: "Protocols", value: rawProtocols.length, hint: "with a standard dose" },
+              ]} />
             </div>
 
             {(unmatchedProtocolOnly.length > 0 || unmatchedVendorOnly.length > 0) && (
@@ -3444,9 +3353,6 @@ export default function GajerPeptideApp() {
                 )}
               </div>
             )}
-            <div className="text-xs px-1" style={{ color: C.inkSoft }}>
-              Note: this is a working prototype using sample data structured to match your proposal. It runs entirely in this browser session (with your quote history saved locally) — it isn't yet connected to your live Google Sheets or a Netlify backend.
-            </div>
           </div>
         )}
 
