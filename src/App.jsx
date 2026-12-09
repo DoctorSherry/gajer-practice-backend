@@ -6,6 +6,7 @@ import FrontDesk from "./extras/FrontDesk";
 import Ordering from "./extras/Ordering";
 import AssistantChat from "./extras/AssistantChat";
 import Admin from "./extras/Admin";
+import PeptideOps from "./extras/PeptideOps";
 import { Strip } from "./extras/ui";
 import { pendingPayments, bySupply } from "./extras/ordersLogic";
 import { C, FONT_DISPLAY, FONT_ACCENT, FONT_BODY, FONT_MONO, money } from "./theme";
@@ -13,10 +14,10 @@ import {
   Search, User, Plus, X, Printer, History as HistoryIcon, Upload,
   ChevronRight, TrendingDown, TrendingUp, Save, Trash2, AlertCircle,
   FlaskConical, CheckCircle2, RotateCcw, Loader2,
-  Home as HomeIcon, ClipboardList, BarChart3, CreditCard, Package, ListChecks, Download, ShieldCheck, LogOut
+  Home as HomeIcon, ClipboardList, BarChart3, CreditCard, Package, ListChecks, Download, ShieldCheck, LogOut, Inbox, Bell
 } from "lucide-react";
 
-const TAB_ICONS = { home: HomeIcon, search: Search, plan: ClipboardList, customblend: FlaskConical, history: HistoryIcon, insights: BarChart3, frontdesk: CreditCard, ordering: Package, orders: ListChecks, import: Upload, export: Download, admin: ShieldCheck };
+const TAB_ICONS = { home: HomeIcon, search: Search, plan: ClipboardList, customblend: FlaskConical, history: HistoryIcon, insights: BarChart3, frontdesk: CreditCard, ordering: Package, orders: ListChecks, peptideops: Inbox, import: Upload, export: Download, admin: ShieldCheck };
 
 /* ---------------------------------------------------------------
    DESIGN TOKENS — pulled from The Gajer Practice brand deck
@@ -1308,6 +1309,20 @@ export default function GajerPeptideApp() {
     }
   }
 
+  // Cancel the given unpaid order lines (Front Desk). Rows stay in the sheet, marked as removed by whoever did it.
+  async function cancelOrderLines(lineIds) {
+    try {
+      for (const lineId of lineIds) await authFetch("/orders", { method: "PATCH", body: JSON.stringify({ lineId, remove: true }) });
+      setAllOrders((prev) => prev.filter((o) => !lineIds.includes(o.lineId)));
+      showToast("Order cancelled");
+      return true;
+    } catch (err) {
+      loadOrders();
+      showToast(`Couldn't cancel: ${err.message}`);
+      return false;
+    }
+  }
+
   // Removes a saved quote/plan from the patient's history, along with any
   // orders that were created from it. The sheet rows are kept and marked, never erased.
   async function removeRecord(record) {
@@ -1859,6 +1874,15 @@ export default function GajerPeptideApp() {
         .gp-badge-gold { background: #D4B26A; color: #15392F; }
         .gp-user { margin-top: auto; padding: 12px; border-radius: 14px; background: rgba(255,255,255,0.08); font-size: 12px; line-height: 1.5; }
         .app-shell .gp-signout { margin-top: 8px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.25); color: #fff; background: transparent; }
+        .gp-notes { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+        .gp-note { border: 1px solid transparent; border-radius: 999px; padding: 5px 12px; font-size: 12.5px; cursor: pointer; line-height: 1.2; }
+        .gp-note b { font-weight: 700; }
+        .gp-note-red { background: #F6E2DA; color: #A8553E; }
+        .gp-note-amber { background: #F3E7C4; color: #8A5F12; }
+        .gp-note:hover { filter: brightness(0.96); }
+        .gp-patientbar { margin: 0 0 16px; padding: 12px 14px; background: #FFFFFF; border: 1px solid #E6DECE; border-radius: 18px; box-shadow: 0 1px 2px rgba(30,27,23,0.04), 0 6px 18px rgba(30,27,23,0.05); }
+        .gp-search { padding: 10px 14px 10px 40px; background: #F5EFE3; border: 1px solid transparent; }
+        .gp-search:focus { border-color: #A9781F; background: #FFFFFF; }
         .gp-main { flex: 1; min-width: 0; padding: 24px 30px 56px; box-sizing: border-box; }
         .gp-grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 14px; }
         .gp-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
@@ -1960,11 +1984,12 @@ export default function GajerPeptideApp() {
             ["frontdesk", "Front Desk"],
             ["ordering", "Ordering"],
             ["orders", "All Orders"],
+            ["peptideops", "Peptide Ops orders"],
             ["import", "Import Data"],
             ["export", "Export"],
             ["admin", "Admin"],
           ]
-            .filter(([key]) => !(patientMode && ["history", "import", "orders", "home", "insights", "frontdesk", "ordering"].includes(key)))
+            .filter(([key]) => !(patientMode && ["history", "import", "orders", "home", "insights", "frontdesk", "ordering", "peptideops"].includes(key)))
             .filter(([key]) => key !== "admin" || isAdmin)
             .map(([key, label]) => (
             <React.Fragment key={key}>
@@ -2015,46 +2040,6 @@ export default function GajerPeptideApp() {
         </aside>
         <div className="gp-main">
 
-        {!patientMode && authProfile && (() => {
-          const pendingCount = allOrders.filter((o) => o.status === "Missing Payment").length;
-          if (pendingCount === 0) return null;
-          return (
-            <button
-              onClick={() => { setActiveTab("orders"); setOrdersFilter("Missing Payment"); }}
-              className="print-hide w-full flex items-center justify-between gap-3 mb-4 px-3 py-2.5 rounded-xl text-left"
-              style={{ background: C.claySoft, border: `1.5px solid ${C.clay}` }}
-            >
-              <div className="flex items-center gap-2.5">
-                <AlertCircle size={16} color={C.clay} />
-                <span className="text-sm font-medium" style={{ color: C.clay }}>
-                  {pendingCount} pending payment{pendingCount === 1 ? "" : "s"} — click to review
-                </span>
-              </div>
-              <span className="text-xs" style={{ color: C.clay }}>Go to Orders →</span>
-            </button>
-          );
-        })()}
-
-        {!patientMode && authProfile && (() => {
-          const dueCount = allOrders.filter((o) => o.shipmentStatus === "Due Today" || o.shipmentStatus === "Overdue").length;
-          if (dueCount === 0) return null;
-          return (
-            <button
-              onClick={() => { setActiveTab("orders"); setOrdersFilter("all"); setOrdersSortMode("shipmentDue"); }}
-              className="print-hide w-full flex items-center justify-between gap-3 mb-4 px-3 py-2.5 rounded-xl text-left"
-              style={{ background: C.amberSoft, border: `1.5px solid ${C.amber}` }}
-            >
-              <div className="flex items-center gap-2.5">
-                <AlertCircle size={16} color={C.amber} />
-                <span className="text-sm font-medium" style={{ color: C.amber }}>
-                  {dueCount} membership shipment{dueCount === 1 ? "" : "s"} due — click to review
-                </span>
-              </div>
-              <span className="text-xs" style={{ color: C.amber }}>Go to Orders →</span>
-            </button>
-          );
-        })()}
-
         {configError && (
           <div className="print-hide flex items-center justify-between gap-2 mb-4 px-3 py-2 rounded-lg text-sm" style={{ background: C.claySoft, color: C.clay }}>
             <span className="flex items-center gap-2"><AlertCircle size={15} /> Couldn't load the practice settings from the spreadsheet ({configError}). Saving is paused until they load.</span>
@@ -2072,20 +2057,46 @@ export default function GajerPeptideApp() {
           </div>
         )}
 
-        {/* PATIENT BAR */}
-        <div className="print-hide mb-4 p-3 rounded-xl" style={{ background: C.card, border: `1px solid ${C.line}` }}>
+        {/* NOTIFICATIONS: small tap-to-open chips instead of long banners */}
+        {!patientMode && authProfile && (() => {
+          const live = allOrders.filter((o) => o.type === "purchase");
+          const unpaid = new Set(live.filter((o) => o.paymentStatus !== "paid").map((o) => o.visitId)).size;
+          const ship = new Set(allOrders.filter((o) => o.shipmentStatus === "Due Today" || o.shipmentStatus === "Overdue").map((o) => o.patient)).size;
+          const late = bySupply(allOrders, "Late").length;
+          const toOrder = bySupply(allOrders, "To order").length;
+          const items = [
+            unpaid && { n: unpaid, text: unpaid === 1 ? "payment waiting" : "payments waiting", tab: "frontdesk", tone: "red" },
+            late && { n: late, text: late === 1 ? "supplier order late" : "supplier orders late", tab: "ordering", tone: "red" },
+            ship && { n: ship, text: ship === 1 ? "shipment due" : "shipments due", tab: "ordering", tone: "amber" },
+            toOrder && { n: toOrder, text: "ready to order", tab: "ordering", tone: "amber" },
+          ].filter(Boolean);
+          if (!items.length) return null;
+          return (
+            <div className="print-hide gp-notes" role="group" aria-label="Notifications">
+              <Bell size={15} color={C.inkSoft} aria-hidden="true" />
+              {items.map((it) => (
+                <button key={it.text} onClick={() => setActiveTab(it.tab)} className={`gp-note gp-note-${it.tone}`}>
+                  <b>{it.n}</b> {it.text}
+                </button>
+              ))}
+            </div>
+          );
+        })()}
+
+        {/* PATIENT BAR (only on the pages where you pick a patient) */}
+        {["home", "search", "plan", "customblend", "history"].includes(activeTab) && <div className="print-hide gp-patientbar">
           <div className="flex items-center gap-2 flex-wrap">
-            <User size={16} color={C.teal} />
-            <div className="relative flex-1 min-w-[160px]">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search size={16} color={C.inkSoft} style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }} />
               <input
                 value={patientIdInput}
                 onChange={(e) => { setPatientIdInput(e.target.value); setPatientIdError(""); setShowPatientSuggestions(true); }}
                 onFocus={() => setShowPatientSuggestions(true)}
                 onBlur={() => setTimeout(() => setShowPatientSuggestions(false), 150)} // delay so a suggestion click registers before the list disappears
                 onKeyDown={(e) => { if (e.key === "Enter") { loadExistingPatient(patientIdInput); setShowPatientSuggestions(false); } }}
-                placeholder="Patient ID or name (e.g. GJ-1042)"
-                className="w-full px-2 py-1.5 rounded-md text-sm outline-none"
-                style={{ border: `1px solid ${C.line}`, fontFamily: FONT_MONO, color: C.ink }}
+                placeholder="Find or start a patient — type an ID like GJ-1042"
+                className="w-full rounded-full text-sm outline-none gp-search"
+                style={{ color: C.ink }}
               />
               {showPatientSuggestions && patientIdInput.trim() && (() => {
                 const q = patientIdInput.trim().toLowerCase();
@@ -2113,17 +2124,17 @@ export default function GajerPeptideApp() {
             <button
               onClick={() => loadExistingPatient(patientIdInput)}
               disabled={!patientIdInput.trim()}
-              className="px-3 py-1.5 rounded-md text-sm font-medium disabled:opacity-40"
-              style={{ background: C.paper, color: C.ink, border: `1px solid ${C.line}` }}
+              className="px-4 py-2 rounded-full text-sm font-medium disabled:opacity-40"
+              style={{ background: "transparent", color: C.ink, border: `1px solid ${C.line}` }}
             >
-              Find existing
+              Open
             </button>
             <button
               onClick={() => createNewPatient(patientIdInput)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium"
-              style={{ background: C.success, color: "white" }}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold"
+              style={{ background: C.forest, color: "white" }}
             >
-              <Plus size={14} /> Create new patient
+              <Plus size={14} /> New patient
             </button>
             {activePatientId && (
               <>
@@ -2158,9 +2169,9 @@ export default function GajerPeptideApp() {
           {activePatientId && tierStatus === "ok" && !patientMode && (
             <PauseControl tier={patientTier} pausedSince={pausedSince} pausedDays={pausedDays} limit={pauseLimit} busy={pauseBusy} onPause={pauseMembership} onRestart={restartMembership} />
           )}
-          <div className="flex items-center justify-between mt-1.5 relative">
+          <div className="flex items-center justify-between mt-2 relative gap-3 flex-wrap">
             <div className="text-xs" style={{ color: patientIdError ? C.clay : C.inkSoft }}>
-              {patientIdError || "Type an ID and click \u201cCreate new patient\u201d, leave it blank to auto-generate one, or \u201cFind existing\u201d to pull up a saved record."}
+              {patientIdError || "Open pulls up a saved patient. New patient starts a record (leave the box empty to get an ID automatically)."}
             </div>
             {!patientMode && patientIndex.length > 0 && (
               <button
@@ -2207,9 +2218,9 @@ export default function GajerPeptideApp() {
               </div>
             )}
           </div>
-        </div>
+        </div>}
 
-        {activePatientId && !historyLoading && historyList.length > 0 && (
+        {["home", "search", "plan", "customblend", "history"].includes(activeTab) && activePatientId && !historyLoading && historyList.length > 0 && (
           <div className="print-hide flex items-center justify-between gap-3 mb-4 px-3 py-2.5 rounded-xl flex-wrap" style={{ background: C.tealSoft, border: `1px solid ${C.line}` }}>
             <div>
               <div className="text-xs uppercase tracking-wide mb-0.5 flex items-center gap-2" style={{ color: C.tealDark, letterSpacing: "0.08em" }}>
@@ -2245,6 +2256,8 @@ export default function GajerPeptideApp() {
         {activeTab === "home" && !patientMode && (
           <HomeDashboard orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} userName={authProfile ? authProfile.name : ""} />
         )}
+        {activeTab === "peptideops" && !patientMode && <PeptideOps authFetch={authFetch} />}
+
         {activeTab === "admin" && isAdmin && (
           <Admin skipped={catalogSkipped} pensError={catalogIssues.pensError} strikerError={catalogIssues.strikerError} warnings={(appConfig && appConfig.warnings) || []} configError={configError} catalogError={catalogError} loading={catalogLoading} onRecheck={() => { loadCatalog(); setConfigNonce((n) => n + 1); }} />
         )}
@@ -2252,7 +2265,7 @@ export default function GajerPeptideApp() {
           <Insights orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} />
         )}
         {activeTab === "frontdesk" && !patientMode && (
-          <FrontDesk orders={allOrders} loading={ordersLoading} error={ordersError} onReload={loadOrders} config={appConfig} onUpdate={updateOrderField} onOpenPatient={openPatientFromList} />
+          <FrontDesk orders={allOrders} loading={ordersLoading} error={ordersError} onReload={loadOrders} config={appConfig} onUpdate={updateOrderField} onCancel={cancelOrderLines} onOpenPatient={openPatientFromList} />
         )}
         {activeTab === "ordering" && !patientMode && (
           <Ordering orders={allOrders} loading={ordersLoading} error={ordersError} onReload={loadOrders} config={appConfig} onUpdate={updateOrderField} onOpenPatient={openPatientFromList} />
