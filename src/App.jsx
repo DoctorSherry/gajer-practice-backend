@@ -2230,7 +2230,7 @@ export default function GajerPeptideApp() {
 
         {/* ===================== HOME / FRONT DESK / ORDERING ===================== */}
         {activeTab === "home" && !patientMode && !restricted && (
-          <HomeDashboard orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} userName={authProfile ? authProfile.name : ""} />
+          <HomeDashboard orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} userName={authProfile ? authProfile.name : ""} journal={journal} />
         )}
         {ORDERS_VIEWS.includes(activeTab) && !patientMode && (
           <div className="mb-3 flex items-center gap-3 flex-wrap tgp-tab-content">
