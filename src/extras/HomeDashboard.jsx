@@ -2,10 +2,9 @@ import React, { useMemo } from "react";
 import { Wallet, Percent } from "lucide-react";
 import { C, FONT_DISPLAY, FONT_MONO, money } from "../theme";
 import { Card, Kpi, Empty, RingKpi } from "./ui";
-import { AreaChart, Funnel, Ring, Sparkline } from "./charts";
-import { kpis, weeklyRevenue, funnel, pendingPayments, quoteFollowUps, bySupply, awaitingInstructions, dailyRevenue } from "./ordersLogic";
+import { AreaChart, Ring, Sparkline } from "./charts";
+import { kpis, weeklyRevenue, purchaseStages, pendingPayments, quoteFollowUps, bySupply, awaitingInstructions, dailyRevenue } from "./ordersLogic";
 
-const SHORT = { "Agreed to buy": "Agreed", Paid: "Paid", "Ordered from supplier": "Ordered", Received: "Received", "Instructions sent": "Patient told" };
 const weekLabel = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
 const TAGS = {
   red: { label: "Urgent", bg: "#F6E2DA", fg: "#A8553E" },
@@ -26,7 +25,7 @@ export default function HomeDashboard({ orders, config, loading, onGo, onOpenPat
   const tz = s.timezone;
   const k = useMemo(() => kpis(orders, tz), [orders, tz]);
   const weeks = useMemo(() => weeklyRevenue(orders, tz, Number(s.dashboard_trend_weeks) || 1), [orders, tz, s.dashboard_trend_weeks]);
-  const stages = useMemo(() => funnel(orders), [orders]);
+  const stages = useMemo(() => purchaseStages(orders), [orders]);
   const days = useMemo(() => dailyRevenue(orders, tz, 1), [orders, tz]);
   const pending = useMemo(() => pendingPayments(orders, tz, s.pending_payment_alert_days), [orders, tz, s.pending_payment_alert_days]);
   const overdue = pending.filter((g) => g.overdue);
@@ -111,9 +110,26 @@ export default function HomeDashboard({ orders, config, loading, onGo, onOpenPat
             </div>
           )}
         </Card>
-        <Card eyebrow="Pipeline" title="Where every purchase is">
-          <div className="text-xs -mt-2 mb-2" style={{ color: C.inkSoft }}>From the patient saying yes to the patient having their instructions.</div>
-          <Funnel stages={stages.slice(1).map((x) => ({ ...x, label: SHORT[x.label] || x.label }))} />
+        <Card eyebrow="Purchases" title="Where each purchase is right now">
+          <div className="text-xs -mt-2 mb-2" style={{ color: C.inkSoft }}>Every purchase appears once, at the step it is waiting on. Tap a line to go there.</div>
+          <div className="flex flex-col">
+            {[
+              ["Waiting for payment", "The patient said yes but hasn't paid yet.", stages.pay, "frontdesk"],
+              ["Ready to order", "Paid. Time to order it from the supplier.", stages.order, "ordering"],
+              ["On the way", "Ordered. Waiting for it to arrive.", stages.way, "ordering"],
+              ["Tell the patient", "It arrived. Send the patient their instructions.", stages.tell, "ordering"],
+              ["All finished", "The patient has everything.", stages.done, null],
+            ].map(([label, hint, n, go], i) => {
+              const Tag = go ? "button" : "div";
+              return (
+                <Tag key={label} onClick={go ? () => onGo(go) : undefined} className="flex items-center gap-3 py-2.5 text-left" style={{ borderTop: i ? "1px solid #EFE9DC" : "none", opacity: n === 0 ? 0.55 : 1 }}>
+                  <span className="shrink-0 text-center" style={{ width: 40, fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 24, color: C.ink }}>{n}</span>
+                  <span className="flex-1"><span className="block text-sm font-semibold" style={{ color: C.ink }}>{label}</span><span className="block text-xs" style={{ color: C.inkSoft }}>{hint}</span></span>
+                  {go && n > 0 && <span className="text-sm shrink-0" style={{ color: C.forest, fontWeight: 700 }}>Open →</span>}
+                </Tag>
+              );
+            })}
+          </div>
         </Card>
       </div>
 

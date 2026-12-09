@@ -344,3 +344,18 @@ export function stageCounts(orders) {
     { name: "Waiting for patient instructions", value: awaitingInstructions(orders).length },
   ];
 }
+
+/** Every purchase visit counted once, at the step where it is stuck right now (its least-finished item decides). */
+export function purchaseStages(orders) {
+  const byVisit = new Map();
+  orders.filter(isPurchase).forEach((o) => { if (!byVisit.has(o.visitId)) byVisit.set(o.visitId, []); byVisit.get(o.visitId).push(o); });
+  const out = { pay: 0, order: 0, way: 0, tell: 0, done: 0 };
+  byVisit.forEach((rows) => {
+    if (rows.some((o) => !isPaid(o))) out.pay++;
+    else if (rows.some((o) => o.ordered !== "Y")) out.order++;
+    else if (rows.some((o) => !o.receivedDate)) out.way++;
+    else if (rows.some((o) => o.instructionsSent !== "Y")) out.tell++;
+    else out.done++;
+  });
+  return out;
+}
