@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Loader2, RefreshCw, Package, Truck, Clock, PackageCheck } from "lucide-react";
 import { C, FONT_MONO, money } from "../theme";
 import { Card, Pill, Empty, Btn, SearchBox, Strip, PageHeader, Pager, PAGE_SIZE } from "./ui";
-import { bySupply, shoppingList, awaitingInstructions, parseDate, todayIn, daysBetween, supplyStats } from "./ordersLogic";
+import { prettyPeptide, bySupply, shoppingList, awaitingInstructions, parseDate, todayIn, daysBetween, supplyStats } from "./ordersLogic";
 
 const VIEWS = [
   ["To order", "To order"],
@@ -84,6 +84,7 @@ export default function Ordering({ orders, loading, error, onReload, config, onU
             <input type="date" value={batch.expectedArrival} onChange={(e) => setBatch((b) => ({ ...b, expectedArrival: e.target.value }))}
               className="text-xs px-2 py-1.5 rounded-md outline-none" style={{ border: `1px solid ${C.line}` }} title="Expected arrival" />
             <Btn kind="good" disabled={busy} onClick={markBatchOrdered}>{busy ? "Saving…" : "Mark as ordered"}</Btn>
+            {!batch.expectedArrival && <span className="text-xs w-full" style={{ color: C.inkSoft }}>Tip: add the expected arrival date so the app can warn you if the supplier is late.</span>}
           </div>
         )}
 
@@ -99,7 +100,7 @@ export default function Ordering({ orders, loading, error, onReload, config, onU
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2 flex-wrap">
                     {view === "To order" && <input type="checkbox" checked={!!picked[o.lineId]} onChange={(e) => setPicked((p) => ({ ...p, [o.lineId]: e.target.checked }))} />}
-                    <span className="text-sm font-semibold">{o.peptide}</span>
+                    <span className="text-sm font-semibold">{prettyPeptide(o.peptide)}</span>
                     <button className="text-xs underline" style={{ color: C.inkSoft }} onClick={() => onOpenPatient(o.patient)}>{o.patient}</button>
                     <span className="text-xs" style={{ color: C.inkSoft }}>{o.dose ? `${o.dose} · ` : ""}{o.units ? `${o.units} ${o.units === 1 ? "unit" : "units"}` : ""}</span>
                     {late && due && <Pill tone="red">{daysBetween(due, today)} day(s) past expected</Pill>}
@@ -149,7 +150,7 @@ export default function Ordering({ orders, loading, error, onReload, config, onU
           <div className="text-sm flex flex-col gap-1">
             {list.map((r) => (
               <div key={r.peptide} className="flex items-center justify-between py-1" style={{ borderBottom: `1px solid ${C.line}` }}>
-                <span>{r.peptide}</span>
+                <span>{prettyPeptide(r.peptide)}</span>
                 <span className="text-xs" style={{ color: C.inkSoft, fontFamily: FONT_MONO }}>{r.units ? `${r.units} ${r.units === 1 ? "unit" : "units"} · ` : ""}{r.lines} line{r.lines === 1 ? "" : "s"} · {r.patients} patient{r.patients === 1 ? "" : "s"}</span>
               </div>
             ))}

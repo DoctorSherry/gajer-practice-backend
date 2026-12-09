@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Loader2, RefreshCw, Hourglass, AlertTriangle, Clock, Wallet } from "lucide-react";
 import { C, FONT_MONO, money } from "../theme";
 import { Card, Pill, Empty, Btn, SearchBox, Strip, PageHeader } from "./ui";
-import { pendingPayments, paidToday, todayString, waitingAges } from "./ordersLogic";
+import { pendingPayments, paidToday, todayString, waitingAges, prettyPeptide } from "./ordersLogic";
 
 /* Front desk: purchases the doctor has sent over that still need payment.
    Payment methods, the "overdue after N days" rule and the time zone all come from the sheets via /api/config. */
@@ -80,7 +80,7 @@ export default function FrontDesk({ orders, loading, error, onReload, config, on
                 <div className="text-base font-semibold" style={{ fontFamily: FONT_MONO }}>{money(g.total)}</div>
               </div>
               <div className="text-xs mb-2" style={{ color: C.inkSoft }}>
-                {g.lines.map((l) => `${l.peptide} ${money(Number(l.patientPrice) || 0)}`).join(" · ")}
+                {g.lines.map((l) => `${prettyPeptide(l.peptide)} ${money(Number(l.patientPrice) || 0)}`).join(" · ")}
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 <select
@@ -109,7 +109,7 @@ export default function FrontDesk({ orders, loading, error, onReload, config, on
       {done.length > 0 && (
         <Card eyebrow="Today" title={`Paid today · ${done.length} line${done.length === 1 ? "" : "s"}`}>
           <div className="text-xs flex flex-col gap-1" style={{ color: C.inkSoft }}>
-            {done.map((o) => <div key={o.lineId}>{o.patient} · {o.peptide} · {money(Number(o.patientPrice) || 0)} · {o.collectionMethod || "—"}</div>)}
+            {done.map((o) => <div key={o.lineId}>{o.patient} · {prettyPeptide(o.peptide)} · {money(Number(o.patientPrice) || 0)} · {o.collectionMethod || "—"}</div>)}
           </div>
         </Card>
       )}

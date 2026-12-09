@@ -24,6 +24,9 @@ export function daysBetween(from, to) {
 
 const isPurchase = (o) => o.type === "purchase";
 const isPaid = (o) => o.paymentStatus === "paid";
+/** Marked paid, but "No Charge" and "Not Collected" mean no money came in, so they never count as revenue. The order itself still moves on. */
+const noCash = (o) => /^\s*(no charge|not collected)/i.test(String(o.collectionMethod || ""));
+const isRevenue = (o) => isPaid(o) && !noCash(o);
 
 /** Purchases waiting on payment, grouped per patient+visit. */
 export function pendingPayments(orders, tz, alertDays) {
@@ -47,7 +50,7 @@ export function pendingPayments(orders, tz, alertDays) {
 
 export function paidToday(orders, tz) {
   const t = todayString(tz);
-  return orders.filter((o) => isPurchase(o) && isPaid(o) && o.paymentDate === t);
+  return orders.filter((o) => isPurchase(o) && isRevenue(o) && o.paymentDate === t);
 }
 
 export const bySupply = (orders, status) => orders.filter((o) => o.supplyStatus === status);
@@ -87,7 +90,7 @@ function monthKey(d) { return `${d.getFullYear()}-${d.getMonth()}`; }
 
 export function kpis(orders, tz) {
   const today = todayIn(tz);
-  const paid = orders.filter((o) => isPurchase(o) && isPaid(o));
+  const paid = orders.filter((o) => isPurchase(o) && isRevenue(o));
   const inMonth = paid.filter((o) => { const d = parseDate(o.paymentDate); return d && monthKey(d) === monthKey(today); });
   const lastMonthDate = new Date(today.getFullYear(), today.getMonth() - 1, 1);
   const inLast = paid.filter((o) => { const d = parseDate(o.paymentDate); return d && monthKey(d) === monthKey(lastMonthDate); });
@@ -120,7 +123,7 @@ export function weeklyRevenue(orders, tz, weeks) {
     const start = new Date(monday); start.setDate(monday.getDate() - i * 7);
     buckets.push({ start, total: 0 });
   }
-  orders.filter((o) => isPurchase(o) && isPaid(o)).forEach((o) => {
+  orders.filter((o) => isPurchase(o) && isRevenue(o)).forEach((o) => {
     const d = parseDate(o.paymentDate);
     if (!d) return;
     for (let i = buckets.length - 1; i >= 0; i--) {
@@ -132,7 +135,7 @@ export function weeklyRevenue(orders, tz, weeks) {
 
 export function topPeptides(orders, n = 5) {
   const map = new Map();
-  orders.filter((o) => isPurchase(o) && isPaid(o)).forEach((o) => {
+  orders.filter((o) => isPurchase(o) && isRevenue(o)).forEach((o) => {
     if (!map.has(o.peptide)) map.set(o.peptide, { peptide: o.peptide, revenue: 0, lines: 0 });
     const r = map.get(o.peptide); r.revenue += Number(o.patientPrice) || 0; r.lines += 1;
   });
@@ -161,7 +164,7 @@ export function patientSummary(orders, patientId) {
 /* ---------- Insights helpers (everything below is computed from the Orders rows) ---------- */
 
 const sumPrice = (rows) => rows.reduce((n, o) => n + (Number(o.patientPrice) || 0), 0);
-const paidPurchases = (orders) => orders.filter((o) => isPurchase(o) && isPaid(o));
+const paidPurchases = (orders) => orders.filter((o) => isPurchase(o) && isRevenue(o));
 export const monthLabel = (d) => d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
 
 /** Paid revenue per calendar month, oldest first, only months that have data between the first and last paid month. */
@@ -223,7 +226,7 @@ export function doctorStats(orders) {
     const d = get(o.doctor);
     if (isPurchase(o)) {
       d.bought.add(o.visitId);
-      if (isPaid(o)) { d.paidVisits.add(o.visitId); d.revenue += Number(o.patientPrice) || 0; }
+      if (isRevenue(o)) { d.paidVisits.add(o.visitId); d.revenue += Number(o.patientPrice) || 0; }
       else d.waiting += Number(o.patientPrice) || 0;
     } else d.quoted.add(o.visitId);
   });
@@ -236,7 +239,7 @@ export function doctorStats(orders) {
 /** Supplier side: lead times, spend vs what patients paid (only lines where an actual cost was entered). */
 export function supplyStats(orders, tz) {
   const today = todayIn(tz);
-  const purchases = orders.filter((o) => isPurchase(o) && isPaid(o));
+  const purchases = orders.filter((o) => isPurchase(o) && isRevenue(o));
   const received = purchases.filter((o) => o.receivedDate && o.orderDate);
   const leads = received.map((o) => daysBetween(parseDate(o.orderDate), parseDate(o.receivedDate))).filter((n) => n >= 0);
   const costed = purchases.filter((o) => o.actualCost !== "" && o.actualCost !== undefined && o.actualCost !== null);
@@ -271,7 +274,7 @@ export function patientStats(orders, tz, dueSoonDays) {
     const p = byPatient.get(k);
     if (isPurchase(o)) {
       p.visits.add(o.visitId);
-      if (isPaid(o)) p.revenue += Number(o.patientPrice) || 0;
+      if (isRevenue(o)) p.revenue += Number(o.patientPrice) || 0;
       const d = parseDate(o.date);
       if (d && (!p.last || d > p.last)) p.last = d;
     }
@@ -288,7 +291,7 @@ export function patientStats(orders, tz, dueSoonDays) {
     membershipPatients: new Set(memberLines.map((o) => o.patient)).size,
     shipmentsDueSoon: dueSoon.length,
     paused: memberLines.filter((o) => o.shipmentStatus === "Paused").length,
-    memberRevenue: sumPrice(orders.filter((o) => isPurchase(o) && isPaid(o) && o.isMembership === "Y")),
+    memberRevenue: sumPrice(orders.filter((o) => isPurchase(o) && isRevenue(o) && o.isMembership === "Y")),
   };
 }
 
@@ -359,3 +362,6 @@ export function purchaseStages(orders) {
   });
   return out;
 }
+
+/** Show "Tirzepatide \\ Vial \\ 20mg" as "Tirzepatide · Vial · 20mg". Only for display; the stored text is unchanged. */
+export const prettyPeptide = (p) => String(p == null ? "" : p).replace(/\s*\\\s*/g, " · ");

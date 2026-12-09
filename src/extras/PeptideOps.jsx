@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { C, FONT_MONO, money } from "../theme";
 import { Card, Kpi, Pill, Empty, PageHeader, Help, Btn, Chips, Pager } from "./ui";
+import { prettyPeptide } from "./ordersLogic";
 import { ColumnChart } from "./charts";
 
 const FLAGGED = ["Missing Dosage", "Missing Payment", "Missing PT Information", "Not Yet Ordered"];
@@ -205,7 +206,7 @@ export default function PeptideOps({ authFetch }) {
                       <td className="py-2.5 pr-3 whitespace-nowrap">{o.dateInitialized || "—"}</td>
                       <td className="py-2.5 pr-3 whitespace-nowrap">{ownerName(o.owner)}</td>
                       <td className="py-2.5 pr-3">{(() => { const m = String(o.ptName || "").match(/^(\d{1,2}-\d{1,2}-\d{4})\s+(.*)$/); return m ? <><div>{m[2]}</div><div className="text-xs" style={{ color: C.inkSoft }}>Born {m[1]}</div></> : (o.ptName || "—"); })()}</td>
-                      <td className="py-2.5 pr-3" style={{ minWidth: 220 }}>{o.peptide || "—"}</td>
+                      <td className="py-2.5 pr-3" style={{ minWidth: 220 }}>{prettyPeptide(o.peptide) || "—"}</td>
                       <td className="py-2.5 pr-3 text-right whitespace-nowrap" style={{ fontFamily: FONT_MONO }}>{o.quote || "—"}</td>
                       <td className="py-2.5 pr-3 whitespace-nowrap">{o.payment || "—"}</td>
                       <td className="py-2.5 pr-3 whitespace-nowrap">{o.collectionMethod || "—"}</td>

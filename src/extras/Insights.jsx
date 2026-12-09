@@ -5,7 +5,7 @@ import { Card, Kpi, Pill, Empty, PageHeader, Help, RingKpi, Chips } from "./ui";
 import { AreaChart, ColumnChart, Ring, Initials } from "./charts";
 import {
   monthlyRevenue, monthLabel, revenueByMethod, salesSummary, doctorStats, supplyStats, patientStats,
-  topPeptides, rangeStart, RANGES,
+  topPeptides, rangeStart, RANGES, prettyPeptide,
 } from "./ordersLogic";
 
 const pct = (n) => (n === null || n === undefined ? "—" : `${Math.round(n * 100)}%`);
@@ -71,7 +71,7 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient 
           </Card>
           <div className="gp-grid-2">
             <Card eyebrow="Best sellers" title="Top peptides by paid revenue">
-              {top.length === 0 ? <Empty>No paid orders yet.</Empty> : <ColumnChart cats height={230} items={top.slice(0, 7).map((t) => ({ label: shortPeptide(t.peptide), detail: t.peptide, value: t.revenue }))} fmt={money} ariaLabel="Paid revenue by peptide" />}
+              {top.length === 0 ? <Empty>No paid orders yet.</Empty> : <ColumnChart cats height={230} items={top.slice(0, 7).map((t) => ({ label: shortPeptide(t.peptide), detail: prettyPeptide(t.peptide), value: t.revenue }))} fmt={money} ariaLabel="Paid revenue by peptide" />}
             </Card>
             <Card eyebrow="How patients pay" title="By payment method">
               <div className="mb-3"><Chips options={RANGES} value={range} onChange={setRange} label="Date range" /></div>

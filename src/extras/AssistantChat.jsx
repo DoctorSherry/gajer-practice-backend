@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { MessageCircle, Send, X } from "lucide-react";
 import { C, money } from "../theme";
-import { kpis, pendingPayments, bySupply, awaitingInstructions, quoteFollowUps, shoppingList, patientSummary, topPeptides } from "./ordersLogic";
+import { prettyPeptide, kpis, pendingPayments, bySupply, awaitingInstructions, quoteFollowUps, shoppingList, patientSummary, topPeptides } from "./ordersLogic";
 
 /* A small rule-based helper. It only reads the orders already loaded and the sheet-driven settings;
    it never writes anything. Replies can carry a button that jumps to the right tab. */
@@ -31,19 +31,19 @@ function answer(text, { orders, config, patientIds }) {
   }
   if (has("late", "overdue supplier", "delayed")) {
     const l = bySupply(orders, "Late");
-    return { text: l.length ? `${l.length} supplier line(s) are past the expected arrival:\n` + fmtList(l.map((o) => `• ${o.peptide} for ${o.patient} (expected ${o.expectedArrival})`)) : "Nothing is late.", go: "ordering" };
+    return { text: l.length ? `${l.length} supplier line(s) are past the expected arrival:\n` + fmtList(l.map((o) => `• ${prettyPeptide(o.peptide)} for ${o.patient} (expected ${o.expectedArrival})`)) : "Nothing is late.", go: "ordering" };
   }
   if (has("transit", "shipped", "arriv", "tracking")) {
     const t = bySupply(orders, "In transit");
-    return { text: t.length ? `${t.length} line(s) in transit:\n` + fmtList(t.map((o) => `• ${o.peptide} for ${o.patient}${o.expectedArrival ? ` — expected ${o.expectedArrival}` : ""}`)) : "Nothing is in transit.", go: "ordering" };
+    return { text: t.length ? `${t.length} line(s) in transit:\n` + fmtList(t.map((o) => `• ${prettyPeptide(o.peptide)} for ${o.patient}${o.expectedArrival ? ` — expected ${o.expectedArrival}` : ""}`)) : "Nothing is in transit.", go: "ordering" };
   }
   if (has("to order", "order list", "need to order", "buy", "shopping", "supplier")) {
     const l = shoppingList(orders);
-    return { text: l.length ? "To buy from the supplier:\n" + fmtList(l.map((r) => `• ${r.peptide} — ${r.lines} line(s), ${r.patients} patient(s)`)) : "Nothing is waiting to be ordered.", go: "ordering" };
+    return { text: l.length ? "To buy from the supplier:\n" + fmtList(l.map((r) => `• ${prettyPeptide(r.peptide)} — ${r.lines} line(s), ${r.patients} patient(s)`)) : "Nothing is waiting to be ordered.", go: "ordering" };
   }
   if (has("instruction")) {
     const a = awaitingInstructions(orders);
-    return { text: a.length ? `${a.length} line(s) are waiting for patient instructions:\n` + fmtList(a.map((o) => `• ${o.patient} — ${o.peptide}`)) : "No one is waiting for instructions.", go: "ordering" };
+    return { text: a.length ? `${a.length} line(s) are waiting for patient instructions:\n` + fmtList(a.map((o) => `• ${o.patient} — ${prettyPeptide(o.peptide)}`)) : "No one is waiting for instructions.", go: "ordering" };
   }
   if (has("follow", "quote", "consult")) {
     const f = quoteFollowUps(orders, tz, s.quote_follow_up_days);
@@ -55,7 +55,7 @@ function answer(text, { orders, config, patientIds }) {
   }
   if (has("top", "best", "popular")) {
     const t = topPeptides(orders, 5);
-    return { text: t.length ? "Top peptides by paid revenue:\n" + fmtList(t.map((x) => `• ${x.peptide} — ${money(x.revenue)}`)) : "No paid orders yet." };
+    return { text: t.length ? "Top peptides by paid revenue:\n" + fmtList(t.map((x) => `• ${prettyPeptide(x.peptide)} — ${money(x.revenue)}`)) : "No paid orders yet." };
   }
   if (has("payment method", "how can they pay", "pay by")) {
     return { text: "Payment methods (from the journal sheet): " + ((config?.paymentMethods || []).join(", ") || "none found") };
