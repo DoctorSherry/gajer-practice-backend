@@ -1,0 +1,212 @@
+import React, { useMemo, useState } from "react";
+import { Wallet, CalendarDays, TrendingUp, Users, Download } from "lucide-react";
+import { C, FONT_MONO, money } from "../theme";
+import { Card, Kpi, Empty, Help, Chips, Btn } from "./ui";
+import { AreaChart, ColumnChart, RankBars } from "./charts";
+import { periodTotals, groupRevenue, monthlySeries, dailySeries, categoryReport, revenueOf, collectedOf, toCsv } from "./journalLogic";
+
+const monthName = (ym) => new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+const shortMonth = (ym) => new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1).toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+
+const money0 = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** A real calendar for one month: every day shows what was sold. Darker = busier. */
+function DayCalendar({ weeks }) {
+  const max = Math.max(1, ...weeks.flat().filter((d) => d && !d.future).map((d) => d.total));
+  const shade = ["#F6F1E6", "#EFE3C0", "#E3CB8E", "#CDA24A", "#A8781F"];
+  const level = (v) => (v <= 0 ? 0 : Math.min(4, 1 + Math.floor((v / max) * 3.999)));
+  return (
+    <div role="table" aria-label="Sales each day" style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 4 }}>
+      {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => <div key={d} className="text-center text-xs" style={{ color: C.inkSoft }}>{d}</div>)}
+      {weeks.flat().map((d, i) => !d || !d.label ? <div key={i} /> : (
+        <div key={i} title={`${d.label}: ${money(d.total)}`} className="rounded-md px-1 py-1.5 text-center" style={{ background: d.future ? "transparent" : shade[level(d.total)], border: `1px solid ${d.today ? C.ink : C.line}`, opacity: d.future ? 0.45 : 1, minHeight: 46 }}>
+          <div className="text-xs" style={{ color: level(d.total) >= 3 ? "#FFFFFF" : C.inkSoft }}>{d.n}</div>
+          <div style={{ fontFamily: FONT_MONO, fontSize: 11, fontWeight: d.total > 0 ? 600 : 400, color: level(d.total) >= 3 ? "#FFFFFF" : d.total > 0 ? C.ink : C.inkSoft }}>{d.future ? "" : d.total > 0 ? money0(d.total) : "–"}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+
+/** Big number = estimated (every sale, like the old journal). The line under it says how much of that is already collected. */
+const both = (est, col, fallback) => (Math.abs(est - col) > 0.004 ? `Collected ${money(col)} · ${money(est - col)} to collect` : fallback || "all collected");
+const GOLD = "#C09033", GOLD_DK = "#7A5415";
+const LOC_COLORS = [C.success, GOLD, "#5F7F8F", "#B5715C"];
+const pctOf = (n, d) => (d > 0 ? Math.round((n / d) * 100) : 0);
+
+/** The year as twelve tiles: size of the bar = how that month did, a crown on the best one, quarter totals on top, and the change from last year. */
+function YearGlance({ rows, year, prevTotal, todayYm }) {
+  const total = rows.reduce((n, r) => n + r.total, 0);
+  const max = Math.max(1, ...rows.map((r) => r.total));
+  const best = rows.reduce((b, r, i) => (r.total > rows[b].total ? i : b), 0);
+  const quarters = [0, 1, 2, 3].map((q) => rows.slice(q * 3, q * 3 + 3).reduce((n, r) => n + r.total, 0));
+  const change = prevTotal > 0 ? Math.round(((total - prevTotal) / prevTotal) * 100) : null;
+  return (
+    <Card eyebrow="Year at a glance" title={String(year)}
+      right={<div className="text-right"><div style={{ fontFamily: FONT_MONO, fontSize: 22, fontWeight: 700, color: C.ink }}>{money(total)}</div>{change !== null && <div className="text-xs font-medium" style={{ color: change >= 0 ? C.success : C.clay }}>{change >= 0 ? "▲" : "▼"} {Math.abs(change)}% vs {year - 1}</div>}</div>}>
+      <div className="grid gap-2 mb-4" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
+        {quarters.map((q, i) => (
+          <div key={i} className="rounded-lg px-3 py-2" style={{ background: C.paper, border: `1px solid ${C.line}` }}>
+            <div className="flex justify-between text-xs" style={{ color: C.inkSoft }}><span className="font-medium">Q{i + 1}</span><span>{pctOf(q, total)}%</span></div>
+            <div style={{ fontFamily: FONT_MONO, fontSize: 13, fontWeight: 600 }}>{money0(q)}</div>
+          </div>
+        ))}
+      </div>
+      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(112px, 1fr))" }}>
+        {rows.map((r, i) => {
+          const future = `${year}-${String(i + 1).padStart(2, "0")}` > todayYm;
+          const isBest = total > 0 && i === best && r.total > 0;
+          return (
+            <div key={r.name} title={`${r.name} ${year}: ${money(r.total)}`} className="rounded-lg p-3 relative" style={{ background: isBest ? "#FBF3DC" : C.card, border: `1px solid ${isBest ? GOLD : C.line}`, opacity: future ? 0.5 : 1 }}>
+              <div className="flex items-center justify-between text-xs" style={{ color: C.inkSoft }}><span className="font-medium">{r.name.slice(0, 3)}</span>{isBest && <span style={{ color: GOLD_DK, fontWeight: 700 }}>Best</span>}</div>
+              <div className="mt-1" style={{ fontFamily: FONT_MONO, fontSize: 15, fontWeight: 700, color: r.total > 0 ? C.ink : C.inkSoft }}>{future ? "–" : r.total > 0 ? money0(r.total) : "$0"}</div>
+              <div className="mt-2 rounded-full overflow-hidden" style={{ height: 5, background: "#EFE9DC" }}><div style={{ width: `${future ? 0 : (r.total / max) * 100}%`, height: "100%", background: isBest ? GOLD_DK : GOLD, borderRadius: 999 }} /></div>
+            </div>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
+/** One month: a bar split by location, then a card per category showing its share and what sold inside it. */
+function MonthReport({ title, total, collected, byLoc, report, onLines, onSummary }) {
+  return (
+    <Card eyebrow="Month report" title={title}
+      right={<div className="flex gap-2"><Btn kind="ghost" onClick={onLines}><Download size={12} className="inline -mt-0.5 mr-1" />All sales</Btn><Btn kind="ghost" onClick={onSummary}><Download size={12} className="inline -mt-0.5 mr-1" />Summary</Btn></div>}>
+      <div className="flex items-end justify-between flex-wrap gap-2 mb-2">
+        <div className="flex gap-6 flex-wrap">
+          <div><div className="text-xs" style={{ color: C.inkSoft }}>Estimated (all sales)</div><div style={{ fontFamily: FONT_MONO, fontSize: 26, fontWeight: 700 }}>{money(total)}</div></div>
+          <div><div className="text-xs" style={{ color: C.inkSoft }}>Collected so far</div><div style={{ fontFamily: FONT_MONO, fontSize: 26, fontWeight: 700, color: C.success }}>{money(collected)}</div></div>
+          {Math.abs(total - collected) > 0.004 && <div><div className="text-xs" style={{ color: C.amber }}>Still to collect</div><div style={{ fontFamily: FONT_MONO, fontSize: 26, fontWeight: 700, color: C.amber }}>{money(total - collected)}</div></div>}
+        </div>
+        <div className="flex gap-4 flex-wrap">
+          {byLoc.map((l, i) => (
+            <div key={l.key} className="flex items-center gap-2 text-xs" style={{ color: C.inkSoft }}>
+              <span style={{ width: 10, height: 10, borderRadius: 3, background: LOC_COLORS[i % LOC_COLORS.length] }} />
+              <span><b style={{ color: C.ink }}>{l.key}</b> {money(l.revenue)} · {pctOf(l.revenue, total)}%</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      {total > 0 && byLoc.length > 0 && (
+        <div className="flex rounded-full overflow-hidden mb-5" style={{ height: 12, background: "#EFE9DC", gap: 2 }} role="img" aria-label="Share of the month by location">
+          {byLoc.filter((l) => l.revenue > 0).map((l, i) => <div key={l.key} title={`${l.key}: ${money(l.revenue)}`} style={{ width: `${(l.revenue / total) * 100}%`, background: LOC_COLORS[i % LOC_COLORS.length] }} />)}
+        </div>
+      )}
+      {report.length === 0 ? <Empty>No sales this month.</Empty> : (
+        <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
+          {report.map((c) => {
+            const top = Math.max(1, ...c.items.map((i) => i.revenue));
+            return (
+              <div key={c.category} className="rounded-xl p-4" style={{ background: C.card, border: `1px solid ${C.line}` }}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <div className="text-sm font-semibold" style={{ color: C.ink }}>{c.category}</div>
+                  <div style={{ fontFamily: FONT_MONO, fontWeight: 700 }}>{money(c.revenue)}</div>
+                </div>
+                <div className="flex items-center gap-2 mt-1.5 mb-3">
+                  <div className="flex-1 rounded-full overflow-hidden" style={{ height: 6, background: "#EFE9DC" }}><div style={{ width: `${pctOf(c.revenue, total)}%`, height: "100%", background: GOLD_DK, borderRadius: 999 }} /></div>
+                  <span className="text-xs" style={{ color: C.inkSoft, minWidth: 30, textAlign: "right" }}>{pctOf(c.revenue, total)}%</span>
+                </div>
+                {c.items.map((i) => (
+                  <div key={i.name} className="py-1.5" style={{ borderTop: `1px solid ${C.line}` }}>
+                    <div className="flex justify-between gap-3 text-sm"><span className="truncate" style={{ color: i.revenue > 0 ? C.ink : C.inkSoft }}>{i.name} <span className="text-xs" style={{ color: C.inkSoft }}>× {Number(i.qty.toFixed(2))}</span></span><span style={{ fontFamily: FONT_MONO, color: i.revenue > 0 ? C.ink : C.inkSoft }}>{i.revenue > 0 ? money(i.revenue) : i.qty <= 0 ? "refunded" : "no charge"}</span></div>
+                    {i.revenue > 0 && <div className="rounded-full mt-1" style={{ height: 3, background: "#EFE9DC" }}><div style={{ width: `${Math.max(3, (i.revenue / top) * 100)}%`, height: "100%", background: GOLD, borderRadius: 999 }} /></div>}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** The practice's real revenue, from the Transaction Journal. Same totals as the Transaction Journal: every sale line counts and refunds subtract. */
+export default function PracticeRevenue({ journal, tz }) {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: tz });
+  const [year, setYear] = useState("all");
+  const [ym, setYm] = useState(today.slice(0, 7));
+  const tx = journal ? journal.transactions : [];
+  const years = useMemo(() => [...new Set(tx.map((t) => (t.date || "").slice(0, 4)).filter(Boolean))].sort().reverse(), [tx]);
+  const inYear = useMemo(() => (year === "all" ? tx : tx.filter((t) => (t.date || "").startsWith(year))), [tx, year]);
+  const p = useMemo(() => periodTotals(tx, today), [tx, today]);
+  const series = useMemo(() => monthlySeries(tx, year === "all" ? null : year), [tx, year]);
+  const byLoc = useMemo(() => groupRevenue(inYear, (t) => t.location), [inYear]);
+  const byPay = useMemo(() => groupRevenue(inYear, (t) => t.payment).filter((r) => r.lines > 0), [inYear]);
+  const byProd = useMemo(() => groupRevenue(inYear, (t) => t.productName).filter((r) => r.revenue !== 0).slice(0, 8), [inYear]);
+  const report = useMemo(() => (journal ? categoryReport(tx, journal.products || journal.inventory, ym) : []), [tx, journal, ym]);
+  const months = useMemo(() => [...new Set([today.slice(0, 7), ...tx.map((t) => (t.date || "").slice(0, 7)).filter(Boolean)])].sort().reverse(), [tx, today]);
+  const days = useMemo(() => dailySeries(tx, ym), [tx, ym]);
+  const tableYear = year === "all" ? today.slice(0, 4) : year;
+  const yearRows = useMemo(() => {
+    const by = new Map(monthlySeries(tx, tableYear).map((r) => [r.ym, r.total]));
+    return MONTHS.map((name, i) => ({ name, total: by.get(`${tableYear}-${String(i + 1).padStart(2, "0")}`) || 0 }));
+  }, [tx, tableYear]);
+  const prevYearTotal = useMemo(() => monthlySeries(tx, String(Number(tableYear) - 1)).reduce((n, r) => n + r.total, 0), [tx, tableYear]);
+  const monthTx = useMemo(() => tx.filter((t) => (t.date || "").startsWith(ym)), [tx, ym]);
+  const monthByLoc = useMemo(() => groupRevenue(monthTx, (t) => t.location), [monthTx]);
+  const weeks = useMemo(() => {
+    const [y, m] = ym.split("-").map(Number);
+    const lead = new Date(y, m - 1, 1).getDay();
+    const cells = [...Array(lead).fill(null), ...days];
+    while (cells.length % 7) cells.push(null);
+    const out = [];
+    for (let i = 0; i < cells.length; i += 7) {
+      out.push(cells.slice(i, i + 7).map((d) => (d ? { n: d.day, total: d.total, label: new Date(y, m - 1, d.day).toLocaleDateString("en-US", { month: "short", day: "numeric" }), today: `${ym}-${String(d.day).padStart(2, "0")}` === today, future: `${ym}-${String(d.day).padStart(2, "0")}` > today } : { total: 0, future: true })));
+    }
+    return out;
+  }, [days, ym, today]);
+  if (!journal) return <Empty>Loading the journal…</Empty>;
+  if (!tx.length) return <Empty>No sales in the journal yet.</Empty>;
+
+  const reportTotal = report.reduce((n, c) => n + c.revenue, 0);
+  function download(name, csv) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = name; a.click(); }
+  function exportLines() {
+    download(`Monthly_Report_${ym}.csv`, toCsv(["Date", "ID", "Location", "Customer", "Product", "Price", "Qty", "Discount", "Addendum", "Total", "Payment", "Notes"],
+      monthTx.map((t) => [t.date, t.id, t.location, t.customer, t.productName, t.price, t.qty, t.discount, t.addendum, t.total, t.payment, t.notes])));
+  }
+  function exportReport() {
+    const rows = report.flatMap((c) => c.items.map((i) => [c.category, i.name, i.qty, i.revenue]));
+    download(`Report_${ym}.csv`, toCsv(["Category", "Product", "Qty sold", "Revenue"], rows));
+  }
+  return (
+    <>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <Kpi icon={Wallet} label="Today" value={money(p.today)} tone="good" hint={both(p.today, p.cToday, "")} />
+        <Kpi icon={Wallet} label="This month" value={money(p.month)} hint={both(p.month, p.cMonth, `${p.activeMonth} customers`)} />
+        <Kpi icon={Wallet} label={`This quarter (Q${p.quarterNo})`} value={money(p.quarter)} hint={both(p.quarter, p.cQuarter, `${p.activeQuarter} customers`)} />
+        <Kpi icon={Wallet} label="This year" value={money(p.year)} hint={both(p.year, p.cYear, `${p.activeYear} customers`)} />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <Kpi icon={TrendingUp} label="Where this month is heading" value={money(p.projMonth)} hint={`at today's pace · ${p.daysLeftInMonth} days left`} />
+        <Kpi icon={TrendingUp} label={`Where Q${p.quarterNo} is heading`} value={money(p.projQuarter)} hint="at today's pace" />
+        <Kpi icon={Users} label="Active customers this year" value={p.activeYear} hint={`${p.activeMonth} this month`} />
+      </div>
+      <div className="flex items-center gap-3 flex-wrap">
+        <span className="text-xs" style={{ color: C.inkSoft }}>Year</span>
+        <Chips label="Year" value={year} onChange={setYear} options={[["all", "All time"], ...years.map((y) => [y, y])]} />
+      </div>
+      <Card eyebrow="Sales" title="By month">
+        {series.length < 4
+          ? <div style={{ maxWidth: 520 }}><ColumnChart cats height={190} strong={C.success} soft="#8DBBA8" items={series.map((s) => ({ label: shortMonth(s.ym), detail: monthName(s.ym), value: s.total }))} fmt={money} ariaLabel="Sales by month" /></div>
+          : <AreaChart items={series.map((s) => ({ label: shortMonth(s.ym), detail: monthName(s.ym), value: s.total }))} fmt={money} ariaLabel="Sales by month" />}
+        <Help>Same totals as the old Transaction Journal: every sale line counts, no-charge lines are $0, and refunds subtract.</Help>
+      </Card>
+      <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))" }}>
+        <Card eyebrow="Where" title="By location"><RankBars rows={byLoc.map((r) => ({ name: r.key, value: r.revenue, note: `${r.lines} ${r.lines === 1 ? "sale" : "sales"}` }))} fmt={money} /></Card>
+        <Card eyebrow="How they pay" title="By payment method"><ColumnChart cats height={210} strong={C.success} soft="#8DBBA8" items={byPay.slice(0, 7).map((r) => ({ label: r.key, detail: `${r.key} · ${r.lines} ${r.lines === 1 ? "sale" : "sales"}`, value: r.revenue }))} fmt={money} ariaLabel="Collected by payment method" /></Card>
+        <Card eyebrow="What sells" title="Top products and services"><RankBars rows={byProd.map((r) => ({ name: r.key, value: r.revenue }))} fmt={money} /></Card>
+      </div>
+      <Card eyebrow="Day by day" title={monthName(ym)} right={<select value={ym} onChange={(e) => setYm(e.target.value)} className="text-sm px-2 py-1.5 rounded-md" style={{ border: `1px solid ${C.line}`, background: C.card }} aria-label="Month">{months.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}</select>}>
+        <DayCalendar weeks={weeks} />
+        <Help>What was sold each day. Darker means a busier day.</Help>
+      </Card>
+      <YearGlance rows={yearRows} year={Number(tableYear)} prevTotal={prevYearTotal} todayYm={today.slice(0, 7)} />
+      <MonthReport title={monthName(ym)} total={reportTotal} collected={monthTx.reduce((n, t) => n + collectedOf(t), 0)} byLoc={monthByLoc} report={report} onLines={exportLines} onSummary={exportReport} />
+    </>
+  );
+}

@@ -365,3 +365,9 @@ export function purchaseStages(orders) {
 
 /** Show "Tirzepatide \\ Vial \\ 20mg" as "Tirzepatide · Vial · 20mg". Only for display; the stored text is unchanged. */
 export const prettyPeptide = (p) => String(p == null ? "" : p).replace(/\s*\\\s*/g, " · ");
+
+/** "Name \ Vendor Vial \ 22mg" -> { name: "Name", detail: "Vendor Vial · 22mg" } so lists can show the name big and the rest small. */
+export const splitPeptide = (p) => {
+  const parts = String(p == null ? "" : p).split(/\s*\\\s*/).map((x) => x.trim()).filter(Boolean);
+  return { name: parts[0] || "", detail: parts.slice(1).join(" · ") };
+};

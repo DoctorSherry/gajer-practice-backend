@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { BarChart3, Stethoscope, Truck, Users, Wallet, CalendarDays, Receipt, CreditCard, Clock, Package } from "lucide-react";
 import { C, FONT_DISPLAY, FONT_MONO, money } from "../theme";
 import { Card, Kpi, Pill, Empty, PageHeader, Help, RingKpi, Chips } from "./ui";
+import PracticeRevenue from "./JournalInsights";
 import { AreaChart, ColumnChart, Ring, Initials } from "./charts";
 import {
   monthlyRevenue, monthLabel, revenueByMethod, salesSummary, doctorStats, supplyStats, patientStats,
@@ -13,6 +14,7 @@ const days = (n) => (n === null || n === undefined ? "—" : `${n.toFixed(1)} da
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
 
 const VIEWS = [
+  ["revenue", "Practice revenue", Wallet, "Everything the practice sold, from the sales journal: peptides, visits and services together."],
   ["sales", "Sales", BarChart3, "How much has been paid, when, and how."],
   ["doctors", "Doctors", Stethoscope, "How each doctor's quotes turn into purchases."],
   ["supply", "Ordering & profit", Truck, "How fast the supplier delivers, what it costs, and what is left over."],
@@ -24,11 +26,12 @@ function shortPeptide(full) {
   const parts = String(full || "").split("\\").map((p) => p.trim());
   const name = (parts[0] || "").replace(/\s*\(.*?\)\s*/g, " ").trim();
   const strength = parts.find((p, i) => i > 0 && /\d\s*(mg|mcg|iu|ml)/i.test(p)) || "";
-  return `${name} ${strength.split(",")[0].replace(/\s+/g, "")}`.trim() || String(full || "");
+  const st = strength.split(",")[0].replace(/\s+/g, "");
+  return st ? `${name}\n${st}` : name || String(full || "");
 }
 
-export default function Insights({ orders, config, loading, onGo, onOpenPatient }) {
-  const [view, setView] = useState("sales");
+export default function Insights({ orders, config, loading, onGo, onOpenPatient, journal, journalError }) {
+  const [view, setView] = useState("revenue");
   const s = config?.settings || {};
   const tz = s.timezone;
 
@@ -45,7 +48,7 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient 
 
   return (
     <div className="flex flex-col gap-4 tgp-tab-content">
-      <PageHeader eyebrow="Insights" title={current[1]} help={current[3]} right={<div className="text-xs" style={{ color: C.inkSoft }}>Calculated live from your Orders sheet</div>} />
+      <PageHeader eyebrow="Insights" title={current[1]} help={current[3]} right={<div className="text-xs" style={{ color: C.inkSoft }}>{view === "revenue" ? "Calculated live from the Journal sheet" : "Calculated live from your Orders sheet"}</div>} />
 
       <div className="flex gap-1 p-1 rounded-xl flex-wrap self-start" style={{ background: "#EAE3D5" }}>
         {VIEWS.map(([key, label, Icon]) => (
@@ -55,7 +58,9 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient 
         ))}
       </div>
 
-      {orders.length === 0 && (loading ? <Empty>Loading…</Empty> : <Empty>No orders yet — these pages fill in as soon as the first patient order is saved.</Empty>)}
+      {view === "revenue" && (journal ? <PracticeRevenue journal={journal} tz={tz} /> : <Empty>{journalError || "Loading the journal…"}</Empty>)}
+
+      {view !== "revenue" && orders.length === 0 && (loading ? <Empty>Loading…</Empty> : <Empty>No orders yet — these pages fill in as soon as the first patient order is saved.</Empty>)}
 
       {orders.length > 0 && view === "sales" && (
         <>

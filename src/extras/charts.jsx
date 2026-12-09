@@ -36,15 +36,28 @@ function barPath(x, y, w, h, r) {
  */
 export function ColumnChart({ items, fmt, ariaLabel, height = 190, cats = false, strong = null, soft = null }) {
   const [hover, setHover] = useState(null);
-  const W = cats ? 400 : 620, padL = 44, padR = 8, padT = 18, padB = 28;
+    const W = cats ? 400 : 620, padL = 44, padR = 8, padT = 18;
   const H = height;
   const max = Math.max(0, ...items.map((i) => i.value));
   const { top, ticks } = niceScale(max, 4);
   const slot = (W - padL - padR) / Math.max(items.length, 1);
   const bw = Math.min(cats ? 54 : 24, slot * 0.6);
   const cStrong = strong || GOLD.strong, cSoft = soft || GOLD.soft;
-  const trim = (t) => (t.length > (slot > 90 ? 14 : 9) ? `${t.slice(0, slot > 90 ? 13 : 8)}…` : t);
-  const y = (v) => padT + (H - padT - padB) * (1 - v / top);
+  const trim = (t) => (t.length > maxCh ? `${t.slice(0, maxCh - 1)}…` : t);
+
+  const maxCh = slot > 90 ? 14 : 11;
+  const wrapLabel = (raw) => {
+    const t = String(raw);
+    if (t.includes("\n")) return t.split("\n").slice(0, 2);
+    if (t.length <= maxCh) return [t];
+    const words = t.split(/\s+/); let a = "", k = 0;
+    while (k < words.length && (a ? a + " " + words[k] : words[k]).length <= maxCh) { a = a ? a + " " + words[k] : words[k]; k++; }
+    if (!a) return [t];
+    return [a, words.slice(k).join(" ")].filter(Boolean);
+  };
+  const lineSets = cats ? items.map((it) => wrapLabel(it.label)) : [];
+  const twoLine = lineSets.some((l) => l.length > 1);
+  const padB = twoLine ? 40 : 28;  const y = (v) => padT + (H - padT - padB) * (1 - v / top);
   const maxIdx = items.findIndex((i) => i.value === max && max > 0);
   const lastIdx = items.length - 1;
   const hv = hover === null ? null : items[hover];
@@ -70,7 +83,11 @@ export function ColumnChart({ items, fmt, ariaLabel, height = 190, cats = false,
               {(cats || i === maxIdx || isLast) && it.value > 0 && (
                 <text x={cx} y={y(it.value) - 6} textAnchor="middle" fontSize="10" fontWeight="600" fill={C.ink} style={{ fontFamily: FONT_MONO }}>{compact(it.value)}</text>
               )}
-              <text x={cx} y={H - 8} textAnchor="middle" fontSize="10" fill={isLast ? C.ink : C.inkSoft} fontWeight={isLast ? 600 : 400}>{cats ? trim(String(it.label)) : it.label}</text>
+              {cats
+                ? lineSets[i].map((ln, k, arr) => (
+                    <text key={k} x={cx} y={H - 8 - (arr.length - 1 - k) * 12} textAnchor="middle" fontSize="10" fill={isLast ? C.ink : C.inkSoft} fontWeight={isLast ? 600 : 400}>{trim(ln)}</text>
+                  ))
+                : <text x={cx} y={H - 8} textAnchor="middle" fontSize="10" fill={isLast ? C.ink : C.inkSoft} fontWeight={isLast ? 600 : 400}>{it.label}</text>}
             </g>
           );
         })}

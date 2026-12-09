@@ -1,7 +1,48 @@
 import React, { useEffect, useRef, useState } from "react";
 import { MessageCircle, Send, X } from "lucide-react";
 import { C, money } from "../theme";
-import { prettyPeptide, kpis, pendingPayments, bySupply, awaitingInstructions, quoteFollowUps, shoppingList, patientSummary, topPeptides } from "./ordersLogic";
+import { prettyPeptide, kpis, pendingPayments, bySupply, awaitingInstructions, quoteFollowUps, shoppingList, patientSummary, topPeptides, monthlyRevenue, revenueByMethod, salesSummary, monthLabel } from "./ordersLogic";
+
+
+/* ---- AI helper support -------------------------------------------------------------------
+   Patient IDs in this practice are real names, so before anything is sent to the AI service every
+   name is swapped for an alias (Patient 1, Patient 2 ...). The reply is swapped back for display. */
+function makeAliaser(names) {
+  const list = [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length);
+  const toAlias = new Map(list.map((n, i) => [n.toLowerCase(), `Patient ${i + 1}`]));
+  const fromAlias = new Map(list.map((n, i) => [`Patient ${i + 1}`, n]));
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = list.length ? new RegExp(list.map(esc).join("|"), "gi") : null;
+  return {
+    hide: (t) => (re ? String(t ?? "").replace(re, (m) => toAlias.get(m.toLowerCase()) || m) : String(t ?? "")),
+    show: (t) => String(t ?? "").replace(/Patient (\d+)\b/g, (m) => fromAlias.get(m) || m),
+    alias: (n) => toAlias.get(String(n || "").toLowerCase()) || "Unknown patient",
+  };
+}
+
+/* A compact, read-only text summary of what the app has already loaded. No DOBs, no names, no contact details. */
+function buildSnapshot(orders, config, al) {
+  const s = config?.settings || {};
+  const tz = s.timezone;
+  const k = kpis(orders, tz);
+  const sales = salesSummary(orders, tz);
+  const L = [];
+  L.push(`Clinic: ${s.clinicName || ""}. Time zone: ${tz}. Waiting-for-payment alert after ${s.pending_payment_alert_days} days.`);
+  L.push(`Totals: collected this month ${money(k.monthRevenue)}; last month ${money(k.lastMonthRevenue)}; this year ${money(sales.yearRevenue)}; all time ${money(sales.allTimeRevenue)}; collected today ${money(sales.todayRevenue)}; waiting for payment ${money(k.awaitingPayment)} across ${k.awaitingPaymentCount} visits; supplier: ${k.toOrder} to order, ${k.inTransit} in transit, ${k.late} late; ${k.awaitingInstructions} waiting for instructions; ${k.visitsPurchased} purchased visits vs ${k.visitsQuoted} quote-only visits.`);
+  L.push("Revenue by month (collected): " + monthlyRevenue(orders).slice(-12).map((m) => `${monthLabel(m.start)} ${money(m.total)}`).join("; "));
+  L.push("Revenue by payment method: " + revenueByMethod(orders).slice(0, 10).map((m) => `${m.method} ${money(m.revenue)}`).join("; "));
+  L.push("Top peptides by revenue: " + topPeptides(orders, 8).map((t) => `${prettyPeptide(t.peptide)} ${money(t.revenue)}`).join("; "));
+  L.push("Waiting for payment:\n" + (pendingPayments(orders, tz, s.pending_payment_alert_days).slice(0, 40).map((g) => `- ${al.alias(g.patient)}, ${money(g.total)}, ${g.daysWaiting} days, sent ${g.date}`).join("\n") || "none"));
+  L.push("To order from supplier:\n" + (shoppingList(orders).slice(0, 40).map((r) => `- ${prettyPeptide(r.peptide)}: ${r.lines} lines, ${r.units} units`).join("\n") || "none"));
+  const ship = (st) => bySupply(orders, st).slice(0, 30).map((o) => `- ${al.alias(o.patient)} ${prettyPeptide(o.peptide)}${o.expectedArrival ? `, expected ${o.expectedArrival}` : ""}${o.supplierOrderNo ? `, supplier order ${o.supplierOrderNo}` : ""}`).join("\n") || "none";
+  L.push("Late from supplier:\n" + ship("Late"));
+  L.push("In transit:\n" + ship("In transit"));
+  L.push("Waiting for instructions:\n" + (awaitingInstructions(orders).slice(0, 30).map((o) => `- ${al.alias(o.patient)} ${prettyPeptide(o.peptide)}`).join("\n") || "none"));
+  L.push("Quotes to follow up:\n" + (quoteFollowUps(orders, tz, Number(s.quote_follow_up_days) || 7).slice(0, 25).map((g) => `- ${al.alias(g.patient)}, ${money(g.total)}, ${g.ageDays} days old`).join("\n") || "none"));
+  const recent = [...orders].sort((a, b) => (new Date(b.date) || 0) - (new Date(a.date) || 0)).slice(0, 250);
+  L.push("Most recent order lines (patient | date | type | peptide | status | supply | price | payment):\n" + recent.map((o) => [al.alias(o.patient), o.date, o.type, prettyPeptide(o.peptide), o.status || "", o.supplyStatus || "", money(Number(o.patientPrice) || 0), o.paymentStatus === "paid" ? `paid ${o.paymentDate || ""} ${o.collectionMethod || ""}`.trim() : "unpaid"].join(" | ")).join("\n"));
+  return L.join("\n\n");
+}
 
 /* A small rule-based helper. It only reads the orders already loaded and the sheet-driven settings;
    it never writes anything. Replies can carry a button that jumps to the right tab. */
@@ -63,19 +104,42 @@ function answer(text, { orders, config, patientIds }) {
   return { text: "I can answer things like: who still owes payment, what to order, what is late or in transit, who is waiting for instructions, quotes to follow up, this month's revenue — or type a patient ID." };
 }
 
-export default function AssistantChat({ orders, config, patientIds, onGo, onOpenPatient }) {
+export default function AssistantChat({ orders, config, patientIds, onGo, onOpenPatient, authFetch }) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
-  const [log, setLog] = useState([{ from: "bot", text: "Hi! Ask me about payments, supplier orders, quotes or a patient." }]);
+  const [log, setLog] = useState([{ from: "bot", text: "Hi! Ask me about payments, supplier orders, quotes or a patient — or how to do something in the app." }]);
   const end = useRef(null);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [log, open]);
 
-  function send(t) {
+  const [thinking, setThinking] = useState(false);
+  const aiOn = !!config?.aiAssistant && !!authFetch;
+
+  async function send(t) {
     const text = (t ?? input).trim();
-    if (!text) return;
-    const r = answer(text, { orders, config, patientIds });
-    setLog((l) => [...l, { from: "me", text }, { from: "bot", ...r }]);
+    if (!text || thinking) return;
     setInput("");
+    // Quick rule-based answers (with their "Open it" buttons) are instant and free; the AI handles everything else.
+    const rule = answer(text, { orders, config, patientIds });
+    const isFallback = /^I can answer things like/.test(rule.text);
+    if (!aiOn || !isFallback) {
+      setLog((l) => [...l, { from: "me", text }, { from: "bot", ...rule }]);
+      return;
+    }
+    setLog((l) => [...l, { from: "me", text }]);
+    setThinking(true);
+    try {
+      const al = makeAliaser([...(patientIds || []), ...orders.map((o) => o.patient)]);
+      const history = log.filter((m) => m.text).map((m) => ({ from: m.from, text: m.from === "me" ? al.hide(m.text) : m.aiRaw || al.hide(m.text) }));
+      const data = await authFetch("/assistant", { method: "POST", body: JSON.stringify({ question: al.hide(text), history, snapshot: buildSnapshot(orders, config, al) }) });
+      let reply = String(data.reply || "").trim();
+      const m = reply.match(/\n?OPEN:\s*([a-z]+)\s*$/i);
+      if (m) reply = reply.slice(0, m.index).trim();
+      const go = m && ["home", "search", "plan", "customblend", "history", "insights", "frontdesk", "orders", "ordering", "peptideops", "import", "export", "admin", "membership"].includes(m[1].toLowerCase()) ? m[1].toLowerCase() : undefined;
+      setLog((l) => [...l, { from: "bot", text: al.show(reply), aiRaw: reply, go, ai: true }]);
+    } catch (e) {
+      setLog((l) => [...l, { from: "bot", ...rule, text: `${rule.text}\n\n(The AI helper couldn't be reached: ${e.message})` }]);
+    }
+    setThinking(false);
   }
   const quick = ["Who still owes payment?", "What should I order?", "What is late?", "Revenue this month"];
 
@@ -95,6 +159,7 @@ export default function AssistantChat({ orders, config, patientIds, onGo, onOpen
                 {m.open && <button className="text-xs mt-1 underline" style={{ color: C.teal }} onClick={() => { onOpenPatient(m.open.patient); setOpen(false); }}>Open {m.open.patient}</button>}
               </div>
             ))}
+            {thinking && <div className="self-start text-xs px-3 py-2 rounded-lg" style={{ background: C.paper, color: C.inkSoft }}>Thinking…</div>}
             <div ref={end} />
           </div>
           <div className="px-3 pb-1 flex gap-1 flex-wrap">
