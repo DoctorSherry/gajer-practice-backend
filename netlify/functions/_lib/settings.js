@@ -88,7 +88,20 @@ function isAdminEmail(email) {
   return optSetting("admin_emails").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean).includes(mail);
 }
 
+/** Forget the cached copy so the next read sees a change made through the app straight away. */
+function clearSettingsCache() { cache = null; }
+
+/** Change one Settings row (the Value column). Rows are added by editing the sheet; this only updates, or appends when the key is missing. */
+async function saveSetting(key, value, description) {
+  const { updateRange, appendRow } = require("./sheets");
+  const rows = await readRange(sheetId(), "Settings");
+  const i = rows.findIndex((r, n) => n > 0 && (r[0] || "").toString().trim() === key);
+  if (i === -1) await appendRow(sheetId(), "Settings", [key, value, description || ""]);
+  else await updateRange(sheetId(), `Settings!B${i + 1}`, [value]);
+  clearSettingsCache();
+}
+
 const tz = () => setting("timezone");
 const membershipTiers = () => need().membership;
 
-module.exports = { loadSettings, setting, optSetting, isAdminEmail, numSetting, tz, membershipTiers };
+module.exports = { clearSettingsCache, saveSetting, loadSettings, setting, optSetting, isAdminEmail, numSetting, tz, membershipTiers };

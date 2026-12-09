@@ -98,4 +98,17 @@ async function ensureColumns(spreadsheetId, tab, count) {
   });
 }
 
-module.exports = { readRange, appendRow, appendRows, updateRange, ensureColumns };
+/** Empty a range without removing the rows (so no other row's position shifts). */
+async function clearRange(spreadsheetId, range) {
+  const sheets = await getClient();
+  await sheets.spreadsheets.values.clear({ spreadsheetId, range });
+}
+
+/** 1 -> "A", 15 -> "O" */
+function colLetter(n) {
+  let s = "";
+  while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+
+module.exports = { readRange, appendRow, appendRows, updateRange, ensureColumns, clearRange, colLetter };
