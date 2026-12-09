@@ -12,6 +12,8 @@ export const C = {
   amberSoft: "#F3E7C4", // soft warm-gold background
   clay: "#B5715C",      // "highest cost" / alerts (brand dusty blush) — unchanged
   claySoft: "#F6E2DA",  // soft blush background — unchanged
+  forest: "#15392F",    // deep brand green — navigation sidebar and the primary "go" colour
+  forestSoft: "#E1EEE8",
   success: "#1B7A5A",   // reserved accent — "best value" and positive confirmations only
   successSoft: "#DCEFE6",
 };
