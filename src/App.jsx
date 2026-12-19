@@ -3497,7 +3497,7 @@ export default function GajerPeptideApp() {
       </div>
 
       {!patientMode && idToken && appConfig && (
-        <AssistantChat orders={allOrders} config={appConfig} patientIds={patientIndex} onGo={goToTab} onOpenPatient={openPatientFromList} authFetch={authFetch} />
+        <AssistantChat orders={allOrders} config={appConfig} patientIds={patientIndex} onGo={goToTab} onOpenPatient={openPatientFromList} onOpenPeptide={(st) => { setPeptideStatus(st || "all"); setActiveTab("peptideops"); }} authFetch={authFetch} />
       )}
       {toast && (
         <div
