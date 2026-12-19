@@ -1,11 +1,12 @@
 // The Peptide Ops order sheet (the "Peptide Master Sheet"), inside this app: list, add, edit (with a change
 // history) and, for admins only, delete. The sheet stays the database. Sheet and tab names, statuses and
-// choices all come from the Settings tab, never from code. The old Peptide Ops Apps Script and its daily
-// reminders keep working because they read the very same rows.
+// choices all come from the Settings tab, never from code. The daily reminder emails are sent from here too
+// (see _lib/peptideReminders.js and the peptide-reminders scheduled function).
 const { readRange, appendRow, updateRange, clearRange } = require("./_lib/sheets");
 const { verifyRequest } = require("./_lib/auth");
 const { json, errorResponse, corsHeaders } = require("./_lib/rows");
 const { loadSettings, optSetting, isAdminEmail, saveSetting } = require("./_lib/settings");
+const reminders = require("./_lib/peptideReminders");
 
 const COLS = ["status", "dateInitialized", "owner", "ptName", "peptide", "vials", "quote", "payment", "collectionMethod", "ordered", "instructionsSent", "consentsCollected", "notes"];
 
@@ -24,26 +25,14 @@ const clean = (v, n = 500) => String(v == null ? "" : v).replace(/[\u0000-\u0008
 const teamOf = () => optSetting("peptide_ops_team").split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 
-// Ask the old Peptide Ops script to send its reminder emails now. It does the sending (it keeps its own
-// recipient list), so this only forwards the admin's sign-in and reports back what it said, in plain words.
-async function sendRemindersNow(event) {
-  const url = optSetting("peptide_ops_script_url").trim();
-  if (!url) return { status: 400, body: { error: "Sending reminders from here is not set up. Put the old Peptide Ops web app address in the peptide_ops_script_url row on the Settings tab." } };
-  const header = event.headers.authorization || event.headers.Authorization || "";
-  const idToken = header.replace(/^Bearer /, "");
-  let data;
+// Send the reminder emails now (admins only), from this app. "preview" only describes who would be emailed.
+async function sendRemindersNow(preview) {
   try {
-    const res = await fetch(url, { method: "POST", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action: "sendReminderDigest", idToken }) });
-    data = JSON.parse(await res.text());
-  } catch {
-    return { status: 502, body: { error: "The old Peptide Ops script did not answer. Nothing was sent. Check the peptide_ops_script_url row on the Settings tab." } };
+    const r = await reminders.run({ dryRun: !!preview });
+    return { status: 200, body: { ok: true, preview: !!preview, sent: r.sent, count: r.count, recipients: r.recipients, message: r.message } };
+  } catch (err) {
+    return { status: 502, body: { error: `${err.message} Nothing was sent.` } };
   }
-  if (!data || data.ok !== true) {
-    const why = String((data && data.error) || "").trim();
-    const hint = /not issued for this app/i.test(why) ? " The old script only accepts sign-ins from the old app (its OAUTH_CLIENT_ID property); it needs to allow this app's sign-in too." : /admins only/i.test(why) ? " Your email is not an admin in the old script." : "";
-    return { status: 502, body: { error: `The old Peptide Ops script did not send the reminders${why ? ` (“${why}”)` : ""}.${hint} Nothing was sent.` } };
-  }
-  return { status: 200, body: { ok: true, sent: data.sent !== false, count: Number(data.count) || 0, recipients: Array.isArray(data.recipients) ? data.recipients : [], message: String(data.message || "") } };
 }
 
 const AUDIT_HEAD = ["Timestamp", "User", "Order Id", "Action", "Field", "Old Value", "New Value"];
@@ -100,21 +89,26 @@ exports.handler = async (event) => {
         return json(200, { configured: true, error: `The Peptide Ops sheet could not be read: ${err.message}. Check that it is shared with the app's service account.`, orders: [] });
       }
       const orders = [];
+      let hiddenOld = 0;
       sh.rows.slice(sh.headerIdx + 1).forEach((r, i) => {
         if (!r.some((v) => String(v || "").trim() !== "")) return;
-        orders.push(rowToOrder(r, sh.firstData + i));
+        const o = rowToOrder(r, sh.firstData + i);
+        // Orders that started before the "orders since" date in Settings count as done and are not shown.
+        if (!reminders.onOrAfterCutoff(o)) { hiddenOld++; return; }
+        orders.push(o);
       });
+      const since = reminders.sinceDate();
       const statuses = [...new Set([...optSetting("peptide_ops_statuses").split(/[,;]+/).map((x) => x.trim()).filter(Boolean), ...orders.map((o) => o.status).filter(Boolean)])];
       const yesNo = optSetting("peptide_ops_yes_no").split(/[,;]+/).map((x) => x.trim()).filter(Boolean);
-      return json(200, { configured: true, orders, statuses, yesNo, isAdmin: admin, ownerNames: parseNames(optSetting("peptide_ops_owner_names")), team: teamOf(), canRemind: admin && !!optSetting("peptide_ops_script_url").trim(), fetchedAt: new Date().toISOString() });
+      return json(200, { configured: true, orders, statuses, yesNo, isAdmin: admin, ownerNames: parseNames(optSetting("peptide_ops_owner_names")), team: teamOf(), since: since ? since.toISOString().slice(0, 10) : "", hiddenOld, canRemind: admin, remindersOn: /^(yes|true|on|1)$/i.test(optSetting("peptide_ops_reminders_enabled").trim()), fetchedAt: new Date().toISOString() });
     }
 
     // ---- team list and reminders (admins only) ----
     if (method === "POST" && event.body && /"action"\s*:/.test(event.body)) {
       const act = JSON.parse(event.body);
-      if (!["addTeam", "removeTeam", "sendReminders"].includes(act.action)) return json(400, { error: "Unknown action." });
+      if (!["addTeam", "removeTeam", "sendReminders", "previewReminders"].includes(act.action)) return json(400, { error: "Unknown action." });
       if (!admin) return json(403, { error: "Only admins can do that." });
-      if (act.action === "sendReminders") { const r = await sendRemindersNow(event); return json(r.status, r.body); }
+      if (act.action === "sendReminders" || act.action === "previewReminders") { const r = await sendRemindersNow(act.action === "previewReminders"); return json(r.status, r.body); }
       const name = clean(act.name, 60).replace(/[,;]/g, " ").replace(/\s+/g, " ").trim();
       if (!name) return json(400, { error: "Enter a name." });
       let team = teamOf();
