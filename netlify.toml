@@ -10,3 +10,7 @@
 
 [functions]
   node_bundler = "esbuild"
+
+# Daily Peptide Ops reminder emails: checks every hour, sends once on send days at the hour set in Settings.
+[functions."peptide-reminders"]
+  schedule = "0 * * * *"
