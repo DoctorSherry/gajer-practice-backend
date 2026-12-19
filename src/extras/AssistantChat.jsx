@@ -1,3 +1,4 @@
+import { isOpsQuestion, opsAnswer } from "./opsIntents";
 import React, { useEffect, useRef, useState } from "react";
 import { MessageCircle, Send, X } from "lucide-react";
 import { C, money } from "../theme";
@@ -104,20 +105,40 @@ function answer(text, { orders, config, patientIds }) {
   return { text: "I can answer things like: who still owes payment, what to order, what is late or in transit, who is waiting for instructions, quotes to follow up, this month's revenue — or type a patient ID." };
 }
 
-export default function AssistantChat({ orders, config, patientIds, onGo, onOpenPatient, authFetch }) {
+export default function AssistantChat({ orders, config, patientIds, onGo, onOpenPatient, onOpenPeptide, authFetch }) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
-  const [log, setLog] = useState([{ from: "bot", text: "Hi! Ask me about payments, supplier orders, quotes or a patient — or how to do something in the app." }]);
+  const [log, setLog] = useState([{ from: "bot", text: "Hi! Ask me about payments, supplier orders, quotes, Peptide Ops orders (flagged, workload, completion rate) or a patient — or how to do something in the app." }]);
   const end = useRef(null);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [log, open]);
 
   const [thinking, setThinking] = useState(false);
+  const opsCache = useRef(null); // the Peptide Ops orders, re-read at most once a minute
+  async function askOps(text) {
+    if (!authFetch) return { text: "I can't reach the Peptide Ops orders right now." };
+    if (!opsCache.current || Date.now() - opsCache.current.at > 60000) opsCache.current = { at: Date.now(), data: await authFetch("/peptideops") };
+    const d = opsCache.current.data || {};
+    if (d.configured === false) return { text: "Peptide Ops is not set up yet. An admin needs to fill in its rows on the Settings tab." };
+    if (d.error) return { text: d.error };
+    const names = d.ownerNames || {};
+    const ownerName = (r) => { const v = String(r || "").trim(); return !v ? "Unassigned" : names[v.toUpperCase()] || v; };
+    const owners = [...new Set([...Object.values(names), ...(d.team || [])])].filter((n) => n && !/^unassigned$/i.test(n));
+    return opsAnswer(text, { orders: d.orders || [], statuses: d.statuses || [], owners, ownerName });
+  }
   const aiOn = !!config?.aiAssistant && !!authFetch;
 
   async function send(t) {
     const text = (t ?? input).trim();
     if (!text || thinking) return;
     setInput("");
+    // Questions about the Peptide Ops orders (flagged, workload, completion rate...) are answered from that sheet.
+    if (isOpsQuestion(text)) {
+      setLog((l) => [...l, { from: "me", text }]); setThinking(true);
+      try { const r = await askOps(text); setLog((l) => [...l, { from: "bot", ...r }]); }
+      catch (e) { setLog((l) => [...l, { from: "bot", text: `I couldn't read the Peptide Ops orders: ${e.message}` }]); }
+      setThinking(false);
+      return;
+    }
     // Quick rule-based answers (with their "Open it" buttons) are instant and free; the AI handles everything else.
     const rule = answer(text, { orders, config, patientIds });
     const isFallback = /^I can answer things like/.test(rule.text);
@@ -141,7 +162,7 @@ export default function AssistantChat({ orders, config, patientIds, onGo, onOpen
     }
     setThinking(false);
   }
-  const quick = ["Who still owes payment?", "What should I order?", "What is late?", "Revenue this month"];
+  const quick = ["Who still owes payment?", "What should I order?", "What is late?", "Revenue this month", "Flagged peptide orders", "Peptide ops workload"];
 
   return (
     <div className="print-hide" style={{ position: "fixed", right: 16, bottom: 16, zIndex: 50 }}>
@@ -155,7 +176,7 @@ export default function AssistantChat({ orders, config, patientIds, onGo, onOpen
             {log.map((m, i) => (
               <div key={i} className={m.from === "me" ? "self-end" : "self-start"} style={{ maxWidth: "88%" }}>
                 <div className="text-sm px-3 py-2 rounded-lg whitespace-pre-line" style={{ background: m.from === "me" ? C.tealSoft : C.paper, color: C.ink }}>{m.text}</div>
-                {m.go && <button className="text-xs font-medium mt-1.5 px-2.5 py-1 rounded-md" style={{ color: C.tealDark, border: `1px solid ${C.line}`, background: C.card }} onClick={() => { onGo(m.go); setOpen(false); }}>Open it</button>}
+                {m.go && <button className="text-xs font-medium mt-1.5 px-2.5 py-1 rounded-md" style={{ color: C.tealDark, border: `1px solid ${C.line}`, background: C.card }} onClick={() => { if (m.status && onOpenPeptide) onOpenPeptide(m.status); else onGo(m.go); setOpen(false); }}>Open it</button>}
                 {m.open && <button className="text-xs font-medium mt-1.5 px-2.5 py-1 rounded-md" style={{ color: C.tealDark, border: `1px solid ${C.line}`, background: C.card }} onClick={() => { onOpenPatient(m.open.patient); setOpen(false); }}>Open {m.open.patient}</button>}
               </div>
             ))}

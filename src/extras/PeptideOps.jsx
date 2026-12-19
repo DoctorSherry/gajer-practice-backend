@@ -145,15 +145,15 @@ function TeamTools({ data, authFetch, toast, onChanged }) {
     catch (e) { toast && toast(e.message); }
     setBusy(false);
   }
-  async function remind() {
+  async function remind(preview) {
     setBusy(true); setResult(null);
-    try { const r = await authFetch("/peptideops", { method: "POST", body: JSON.stringify({ action: "sendReminders" }) }); setResult({ ok: true, r }); }
+    try { const r = await authFetch("/peptideops", { method: "POST", body: JSON.stringify({ action: preview ? "previewReminders" : "sendReminders" }) }); setResult({ ok: true, r }); }
     catch (e) { setResult({ ok: false, message: e.message }); }
     setBusy(false); setConfirm(false);
   }
   return (
     <Card eyebrow="Admins" title="Team and reminders">
-      <Help>The team list is what you can pick as the owner of an order. It is saved on the Settings tab. Reminder emails are still sent by the Peptide Ops script, which keeps its own list of who gets emailed.</Help>
+      <Help>The team list is what you can pick as the owner of an order. It is saved on the Settings tab. Reminder emails are sent from here: each person gets one email listing the open orders assigned to them, on weekday mornings once automatic reminders are switched on in Settings. Who is emailed, which statuses count and the send time all come from the Settings tab.</Help>
       <div className="flex flex-wrap gap-2 mb-3" data-testid="team-list">
         {team.length === 0 && <span className="text-xs" style={{ color: C.inkSoft }}>No one added here yet. Names already used on orders still appear in the list.</span>}
         {team.map((t) => (
@@ -169,14 +169,20 @@ function TeamTools({ data, authFetch, toast, onChanged }) {
       </form>
       {data.canRemind && (
         <div className="pt-3" style={{ borderTop: `1px solid ${C.line}` }}>
-          {!confirm ? <Btn kind="ghost" onClick={() => { setConfirm(true); setResult(null); }}>Send reminders now</Btn> : (
+          {!confirm ? (
+            <div className="flex flex-wrap gap-2">
+              <Btn kind="ghost" disabled={busy} onClick={() => remind(true)}>{busy ? "Checking…" : "Preview who gets emailed"}</Btn>
+              <Btn kind="ghost" onClick={() => { setConfirm(true); setResult(null); }}>Send reminders now</Btn>
+              <span className="text-xs self-center" style={{ color: C.inkSoft }}>{data.remindersOn ? "Automatic daily reminders are on." : "Automatic daily reminders are off (turn them on in Settings)."}</span>
+            </div>
+          ) : (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span>This emails today's open-order reminders to the team right now. Send them?</span>
-              <Btn disabled={busy} onClick={remind}>{busy ? "Sending…" : "Yes, send"}</Btn>
+              <Btn disabled={busy} onClick={() => remind(false)}>{busy ? "Sending…" : "Yes, send"}</Btn>
               <Btn kind="ghost" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Btn>
             </div>
           )}
-          {result && result.ok && <div className="text-sm mt-2" style={{ color: C.success }} data-testid="remind-result">{result.r.message || (result.r.count ? `Reminders sent to ${result.r.count} team member${result.r.count === 1 ? "" : "s"}.` : "The script ran, but there was nobody to remind.")}</div>}
+          {result && result.ok && <div className="text-sm mt-2" style={{ color: C.success }} data-testid="remind-result">{result.r.message || (result.r.count ? `Reminders sent to ${result.r.count} team member${result.r.count === 1 ? "" : "s"}.` : "Nothing is flagged right now, so nobody needed a reminder.")}</div>}
           {result && !result.ok && <div className="text-sm mt-2" style={{ color: C.clay }} data-testid="remind-result">{result.message}</div>}
         </div>
       )}
@@ -365,6 +371,11 @@ export default function PeptideOps({ authFetch, tz, toast = () => {}, vendors = 
         right={<div className="flex gap-2 flex-wrap">{data && data.configured && !data.error && <Btn onClick={() => setForm({ order: null })}><Plus size={12} className="inline -mt-0.5 mr-1" />Add order</Btn>}<Btn kind="ghost" onClick={load} title="Read the sheet again"><span className="inline-flex items-center gap-1 whitespace-nowrap"><RefreshCw size={12} /> {state.loading ? "Reading…" : "Refresh"}</span></Btn></div>} />
       {form && data && <OrderForm key={form.order ? form.order.id : "new"} order={form.order} data={data} tz={tz} ownerOptions={ownerOptions} vendors={vendors} authFetch={authFetch} toast={toast} onClose={() => setForm(null)} onSaved={() => { setForm(null); load(); }} />}
 
+      {data && data.since && (
+        <div className="text-xs px-3 py-2 rounded-md" style={{ background: C.tealSoft, border: `1px solid ${C.line}`, color: C.inkSoft }} data-testid="orders-since-note">
+          Showing orders started on or after <b>{new Date(`${data.since}T12:00:00`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</b>.{data.hiddenOld ? ` ${data.hiddenOld} older order${data.hiddenOld === 1 ? " is" : "s are"} treated as done and left out here and in the reminders.` : ""} An admin can change the date in Settings (peptide_ops_orders_since).
+        </div>
+      )}
       {state.error && <Card><div className="text-sm" style={{ color: C.clay }}>{state.error}</div></Card>}
       {data && data.configured === false && <Card><div className="text-sm" style={{ color: C.inkSoft }}>This page is not set up yet. An admin needs to fill in the <b>peptide_ops_sheet_id</b> and <b>peptide_ops_tab</b> rows on the Settings tab.</div></Card>}
       {data && data.error && <Card><div className="text-sm" style={{ color: C.clay }}>{data.error}</div></Card>}
@@ -390,11 +401,23 @@ export default function PeptideOps({ authFetch, tz, toast = () => {}, vendors = 
             </Card>
             <Card eyebrow="Payments" title="Where the money comes from">
               <div className="flex items-center gap-3 flex-wrap mb-2">
-                <Chips label="Show" value={payView} onChange={setPayView} options={[["mode", "By payment type"], ["month", "By month"]]} />
-                {payView === "mode" && <Chips label="Date range" value={range} onChange={setRange} options={RANGES} />}
+                <Chips label="Show" value={payView} onChange={setPayView} options={[["mode", "By payment type"], ["month", "By month"], ["table", "Table"]]} />
+                {payView !== "month" && <Chips label="Date range" value={range} onChange={setRange} options={RANGES} />}
                 <label className="flex items-center gap-1.5 text-xs" style={{ color: C.inkSoft }}><input type="checkbox" checked={paidOnly} onChange={(e) => setPaidOnly(e.target.checked)} /> Paid only</label>
               </div>
-              {payView === "month" ? (pay.months.length === 0 ? <Empty>No dated orders.</Empty> : <ColumnChart cats height={198} strong={C.success} soft="#8DBBA8" items={pay.months.map((m) => ({ label: m.label, detail: m.label, value: m.amount }))} fmt={money} ariaLabel="Quoted amount by month" />) : pay.rows.length === 0 ? <Empty>No orders in this time.</Empty> : (
+              {payView === "table" ? (pay.rows.length === 0 ? <Empty>No orders in this range.</Empty> : (
+                <div className="overflow-x-auto" data-testid="pay-table">
+                  <table className="w-full text-sm">
+                    <thead><tr className="text-left text-xs" style={{ color: C.inkSoft }}><th className="py-1.5 pr-3 font-medium">Payment type</th><th className="py-1.5 pr-3 font-medium text-right">Orders</th><th className="py-1.5 pr-3 font-medium text-right">Quoted total</th><th className="py-1.5 pr-3 font-medium text-right">% of total</th><th className="py-1.5 font-medium text-right">Average per order</th></tr></thead>
+                    <tbody>
+                      {pay.rows.map((r) => (
+                        <tr key={r.mode} style={{ borderTop: `1px solid ${C.line}` }}><td className="py-1.5 pr-3 font-medium">{r.mode}</td><td className="py-1.5 pr-3 text-right" style={{ fontFamily: FONT_MONO }}>{r.orders}</td><td className="py-1.5 pr-3 text-right" style={{ fontFamily: FONT_MONO }}>{money(r.amount)}</td><td className="py-1.5 pr-3 text-right" style={{ fontFamily: FONT_MONO }}>{pay.total ? `${Math.round((r.amount / pay.total) * 100)}%` : "—"}</td><td className="py-1.5 text-right" style={{ fontFamily: FONT_MONO }}>{r.orders ? money(r.amount / r.orders) : "—"}</td></tr>
+                      ))}
+                      <tr style={{ borderTop: `2px solid ${C.line}` }}><td className="py-1.5 pr-3 font-semibold">Total</td><td className="py-1.5 pr-3 text-right font-semibold" style={{ fontFamily: FONT_MONO }}>{pay.n}</td><td className="py-1.5 pr-3 text-right font-semibold" style={{ fontFamily: FONT_MONO }}>{money(pay.total)}</td><td /><td /></tr>
+                    </tbody>
+                  </table>
+                </div>
+              )) : payView === "month" ? (pay.months.length === 0 ? <Empty>No dated orders.</Empty> : <ColumnChart cats height={198} strong={C.success} soft="#8DBBA8" items={pay.months.map((m) => ({ label: m.label, detail: m.label, value: m.amount }))} fmt={money} ariaLabel="Quoted amount by month" />) : pay.rows.length === 0 ? <Empty>No orders in this time.</Empty> : (
                 <>
                   <ColumnChart cats height={198} strong={C.success} soft="#8DBBA8" items={pay.rows.slice(0, 7).map((r) => ({ label: SHORT[r.mode] || r.mode, detail: `${r.mode} · ${r.orders} ${r.orders === 1 ? "order" : "orders"}`, value: r.amount }))} fmt={money} ariaLabel="Quoted amount by payment mode" />
                   <div className="text-xs mt-2" style={{ color: C.inkSoft }}>{money(pay.total)} quoted across {pay.n} {pay.n === 1 ? "order" : "orders"}{pay.top ? ` · most used: ${pay.top.mode}` : ""}{pay.missing ? ` · ${pay.missing} with no payment method written down` : ""}</div>
