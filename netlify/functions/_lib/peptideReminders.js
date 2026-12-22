@@ -148,6 +148,7 @@ async function chatPost(groups, unassigned) {
   const keys = Object.keys(groups).sort();
   const counts = (os) => { const c = {}; os.forEach((o) => { c[o.status] = (c[o.status] || 0) + 1; }); return Object.keys(c).sort().map((k) => `${c[k]} ${k}`).join(", "); };
   const build = (mention) => {
+    if (!keys.length && !unassigned.length) return `*Peptide Ops — daily check*\nNo orders pending. Nothing needs follow-up today.\n${appUrl()}`;
     const lines = keys.map((k) => `• ${mention ? `<users/${groups[k].person.email}>` : groups[k].person.name} — ${groups[k].orders.length} pending (${counts(groups[k].orders)})`);
     if (unassigned.length) lines.push(`• Unassigned — ${unassigned.length} pending (${counts(unassigned)})`);
     return `*Peptide Ops — pending orders*\n${lines.join("\n")}\nResolve them here: ${appUrl()}`;
@@ -168,7 +169,12 @@ async function run({ dryRun = false, now = new Date(), deps = {} } = {}) {
   const p = await plan(now);
   const summary = { count: p.total, skippedOld: p.skippedOld, owners: Object.keys(p.groups).length, unassigned: p.unassigned.length, recipients: [], failed: [], chat: "skipped", sent: false, dryRun };
   Object.keys(p.groups).forEach((k) => summary.recipients.push(p.groups[k].person.name));
-  if (p.total === 0) { summary.message = "Nothing is flagged right now, so no reminders were needed."; return summary; }
+  if (p.total === 0) {
+    // Nobody is emailed, but the team chat still gets its regular "no orders pending" note.
+    summary.message = "Nothing is flagged right now, so no emails were needed.";
+    if (!dryRun) { try { summary.chat = await chatPost({}, []); } catch { summary.chat = "failed"; } if (summary.chat === "sent") summary.message += " The team chat was told: no orders pending."; }
+    return summary;
+  }
   if (dryRun) { summary.message = describe(summary, true); return summary; }
   if (!from) throw new Error('Reminders have no sender yet. Put the sending address (for example email@yourdomain) in the peptide_ops_reminder_sender row on the Settings tab.');
 
