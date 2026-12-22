@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { usePepLink } from "./pepLink";
 import { Wallet, CalendarDays, TrendingUp, Users, Download } from "lucide-react";
 import { C, FONT_MONO, money } from "../theme";
 import { Card, Kpi, Empty, Help, Chips, Btn } from "./ui";
@@ -175,6 +176,7 @@ export default function PracticeRevenue({ journal, tz }) {
   if (!journal) return <Empty>Loading the journal…</Empty>;
   if (!tx.length) return <Empty>No sales in the journal yet.</Empty>;
 
+  usePepLink((l) => { if (!l || l.view !== "revenue") return; if (l.year) setYear(l.year); if (l.ym) pickMonth(l.ym); });
   function pickMonth(v) { setYm(v); setTimeout(() => { const el = document.getElementById("month-report"); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60); }
   const reportTotal = report.reduce((n, c) => n + c.revenue, 0);
   function download(name, csv) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = name; a.click(); }

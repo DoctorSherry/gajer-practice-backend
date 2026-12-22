@@ -252,6 +252,33 @@ export function doctorStats(orders) {
   }).sort((a, b) => b.revenue - a.revenue);
 }
 
+/** Where each order is stuck, per doctor: waiting for payment, yet to order from the supplier, on the way, late, waiting for instructions, and quotes nobody has said yes to. */
+export const PIPELINE_STAGES = [
+  ["pay", "Waiting for payment", (o) => isPurchase(o) && !isPaid(o)],
+  ["toOrder", "Yet to order", (o) => o.supplyStatus === "To order"],
+  ["transit", "On the way", (o) => o.supplyStatus === "In transit"],
+  ["late", "Late", (o) => o.supplyStatus === "Late"],
+  ["instr", "Waiting for instructions", (o) => o.status === "Awaiting Instructions"],
+  ["quotes", "Open quotes", (o) => !isPurchase(o)],
+];
+export function doctorPipeline(orders) {
+  const map = new Map();
+  orders.forEach((o) => {
+    const k = o.doctor || "Unknown";
+    if (!map.has(k)) map.set(k, { doctor: k, counts: Object.fromEntries(PIPELINE_STAGES.map(([id]) => [id, 0])), total: 0 });
+    const d = map.get(k);
+    PIPELINE_STAGES.forEach(([id, , test]) => { if (test(o)) { d.counts[id] += 1; } });
+  });
+  const rows = [...map.values()].map((d) => ({ ...d, total: PIPELINE_STAGES.filter(([id]) => id !== "quotes").reduce((n, [id]) => n + d.counts[id], 0) }));
+  return rows.sort((a, b) => b.total - a.total || a.doctor.localeCompare(b.doctor));
+}
+/** The order lines behind one number in the table above. */
+export function pipelineLines(orders, doctor, stage) {
+  const test = (PIPELINE_STAGES.find(([id]) => id === stage) || [])[2];
+  if (!test) return [];
+  return orders.filter((o) => (o.doctor || "Unknown") === doctor && test(o));
+}
+
 /** Supplier side: lead times, spend vs what patients paid (only lines where an actual cost was entered). */
 export function supplyStats(orders, tz) {
   const today = todayIn(tz);

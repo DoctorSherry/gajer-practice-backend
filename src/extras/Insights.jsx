@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from "react";
+import { usePepLink } from "./pepLink";
 import { BarChart3, Stethoscope, Truck, Users, Wallet, CalendarDays, Receipt, CreditCard, Clock, Package } from "lucide-react";
 import { C, FONT_DISPLAY, FONT_MONO, money } from "../theme";
 import { Card, Kpi, Pill, Empty, PageHeader, Help, RingKpi, Chips } from "./ui";
 import PracticeRevenue from "./JournalInsights";
 import { AreaChart, ColumnChart, Ring, Initials } from "./charts";
 import {
-  monthlyRevenue, monthDetail, paidLines, parseDate, monthLabel, revenueByMethod, salesSummary, doctorStats, supplyStats, patientStats,
+  monthlyRevenue, monthDetail, paidLines, parseDate, monthLabel, revenueByMethod, salesSummary, doctorStats, doctorPipeline, pipelineLines, PIPELINE_STAGES, supplyStats, patientStats,
   topPeptides, rangeStart, RANGES, prettyPeptide,
 } from "./ordersLogic";
 
@@ -49,9 +50,20 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient,
   const methods = useMemo(() => revenueByMethod(orders, rangeStart(range, tz)), [orders, tz, range]);
   const top = useMemo(() => topPeptides(orders, 8), [orders]);
   const docs = useMemo(() => doctorStats(orders), [orders]);
+  const pipe = useMemo(() => doctorPipeline(orders), [orders]);
+  const [pipeDrill, setPipeDrill] = useState(null); // { doctor, stage }
+  const pickPipe = (doctor, stage) => { setPipeDrill((d) => (d && d.doctor === doctor && d.stage === stage ? null : { doctor, stage })); setTimeout(() => { const el = document.getElementById("pipe-drill"); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); };
   const sup = useMemo(() => supplyStats(orders, tz), [orders, tz]);
   const pat = useMemo(() => patientStats(orders, tz, Number(s.shipment_due_soon_days) || 0), [orders, tz, s.shipment_due_soon_days]);
 
+  // When Pep opens this page for a question, jump to the view (and doctor) he answered about.
+  const [flash, setFlash] = useState(null);
+  usePepLink((l) => {
+    if (!l || !shownViews.some((v) => v[0] === l.view)) return;
+    setView(l.view);
+    if (l.doctor && l.stage) { setPipeDrill({ doctor: l.doctor, stage: l.stage }); setTimeout(() => { const el = document.getElementById("pipe-drill"); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 250); }
+    else if (l.doctor) { setFlash(l.doctor); setTimeout(() => { const el = document.querySelector(`[data-doctor-row="${CSS.escape(l.doctor)}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 250); setTimeout(() => setFlash(null), 3200); }
+  });
   const current = shownViews.find((v) => v[0] === view) || shownViews[0];
 
   return (
@@ -144,7 +156,58 @@ export default function Insights({ orders, config, loading, onGo, onOpenPatient,
             <Kpi icon={Stethoscope} label="Doctors with activity" value={docs.length} />
             <Kpi icon={Wallet} label="Top by paid revenue" value={docs[0] && docs[0].revenue > 0 ? docs[0].doctor : "—"} hint={docs[0] && docs[0].revenue > 0 ? money(docs[0].revenue) : "no paid orders yet"} tone="good" />
             <Kpi icon={Receipt} label="Quotes waiting for a decision" value={docs.reduce((n, d) => n + d.openQuotes, 0)} hint="see Home for who to call" />
+            <Kpi icon={Package} label="Yet to order from the supplier" value={pipe.reduce((n, d) => n + d.counts.toOrder, 0)} hint="across all doctors · click a doctor's number below" tone={pipe.some((d) => d.counts.toOrder) ? "warn" : "good"} />
           </div>
+          <Card eyebrow="Doctors" title="Where each doctor's orders are stuck right now">
+            <Help>One row per doctor. Click any number to see exactly which orders it is.</Help>
+            <div className="overflow-x-auto" data-testid="doctor-pipeline">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-xs text-left" style={{ color: C.inkSoft }}>
+                    <th className="py-2 pr-3 font-medium">Doctor</th>
+                    {PIPELINE_STAGES.map(([id, label]) => <th key={id} className="py-2 pr-3 font-medium text-right">{label}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {pipe.map((d) => (
+                    <tr key={d.doctor} data-doctor-row={d.doctor} style={{ borderTop: `1px solid ${C.line}`, background: flash === d.doctor ? C.amberSoft : "transparent", transition: "background .6s ease" }}>
+                      <td className="py-3 pr-3"><div className="flex items-center gap-2.5"><Initials name={d.doctor} /><span className="font-medium">{d.doctor}</span></div></td>
+                      {PIPELINE_STAGES.map(([id, label]) => {
+                        const n = d.counts[id]; const on = !!(pipeDrill && pipeDrill.doctor === d.doctor && pipeDrill.stage === id);
+                        return (
+                          <td key={id} className="py-2 pr-3 text-right">
+                            {n === 0 ? <span style={{ color: C.inkSoft, fontFamily: FONT_MONO }}>0</span> : (
+                              <button type="button" onClick={() => pickPipe(d.doctor, id)} aria-pressed={on} aria-label={`${n} ${label} for ${d.doctor}`} className="px-2.5 py-1 rounded-lg font-semibold" style={{ fontFamily: FONT_MONO, background: on ? C.teal : id === "late" || id === "pay" ? C.amberSoft : C.tealSoft, color: on ? "white" : C.ink }}>{n}</button>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+          {pipeDrill && (() => {
+            const list = pipelineLines(orders, pipeDrill.doctor, pipeDrill.stage);
+            const label = (PIPELINE_STAGES.find(([id]) => id === pipeDrill.stage) || [])[1];
+            return (
+              <div id="pipe-drill" style={{ scrollMarginTop: 80 }}>
+                <Card eyebrow="The orders behind it" title={`${pipeDrill.doctor} — ${label}`} right={<button className="text-sm px-3 py-1.5 rounded-lg" style={{ border: `1px solid ${C.line}`, background: C.card }} onClick={() => setPipeDrill(null)}>Close</button>}>
+                  <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="pipe-lines"><thead><tr className="text-xs text-left" style={{ color: C.inkSoft }}><th className="py-1.5 pr-3">Date</th><th className="py-1.5 pr-3">Patient</th><th className="py-1.5 pr-3">Peptide</th><th className="py-1.5 pr-3">Status</th><th className="py-1.5 text-right">Price</th></tr></thead>
+                    <tbody>{list.slice(0, 200).map((o, i) => (
+                      <tr key={i} style={{ borderTop: `1px solid ${C.line}` }}>
+                        <td className="py-1.5 pr-3 whitespace-nowrap">{o.date}</td>
+                        <td className="py-1.5 pr-3">{onOpenPatient ? <button type="button" className="font-medium underline" style={{ color: C.tealDark }} onClick={() => onOpenPatient(o.patient)}>{o.patient}</button> : o.patient}</td>
+                        <td className="py-1.5 pr-3">{prettyPeptide(o.peptide)}</td>
+                        <td className="py-1.5 pr-3">{o.supplyStatus || o.status || (o.type === "purchase" ? "Purchase" : "Quote")}</td>
+                        <td className="py-1.5 text-right" style={{ fontFamily: FONT_MONO }}>{money(Number(o.patientPrice) || 0)}</td>
+                      </tr>))}</tbody></table></div>
+                  <Help>{plural(list.length, "order line")}. Click a patient's name to open them.</Help>
+                </Card>
+              </div>
+            );
+          })()}
           <Card eyebrow="Doctors" title="Who is quoting, selling and collecting">
             <Help>"Open quotes" are quotes still waiting for a decision. Once a patient says yes, the visit moves to "Purchases".</Help>
             <div className="overflow-x-auto">
