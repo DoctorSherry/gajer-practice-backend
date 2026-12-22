@@ -71,7 +71,7 @@ function answer(text, { orders, config, patientIds }) {
     const f = quoteFollowUps(orders, tz, s.quote_follow_up_days);
     return { text: f.length ? `${f.length} quote(s) older than ${s.quote_follow_up_days} days with no purchase:\n` + fmtList(f.map((x) => `• ${x.patient} — ${x.peptides.join(" + ")} (${x.ageDays}d)`)) : "No quotes need a follow-up.", go: "home" };
   }
-  if (has("revenue", "sales", "paid", "money", "month", "conversion", "how are we")) {
+  if (has("revenue", "sales", "conversion", "how are we doing")) {
     const k = kpis(orders, tz);
     const trend = monthlyRevenue(orders).slice(-8).map((m) => m.total);
     return { text: `Paid this month: ${money(k.monthRevenue)} (last month ${money(k.lastMonthRevenue)}). Waiting for payment: ${money(k.awaitingPayment)}. ${k.conversion === null ? "" : `${Math.round(k.conversion * 100)}% of visits became purchases.`}`, go: "home", card: { big: money(k.monthRevenue), label: "paid this month", sub: `last month ${money(k.lastMonthRevenue)}`, spark: trend, tone: k.monthRevenue >= k.lastMonthRevenue ? "ok" : "plain" } };
@@ -251,7 +251,9 @@ export default function AssistantChat({ orders, config, patientIds, onGo, onOpen
     }
     // Quick rule-based answers (with their "Open it" buttons) are instant and free; the AI handles everything else.
     const rule = answer(text, { orders, config, patientIds });
-    const isFallback = /^I can answer things like/.test(rule.text);
+    // "How do I… / where do I…" questions are about using the app: let the AI read them properly instead of matching a keyword.
+    const howTo = /\b(how (do|can|should|would) (i|we|you)|how to|where (do|can|should|would) (i|we)|where('s| is| are) the|what('s| is) the (best |right )?way|is there a way|help me)\b/i.test(text);
+    const isFallback = /^I can answer things like/.test(rule.text) || (howTo && aiOn);
     if (!aiOn || !isFallback) {
       setLog((l) => [...l, { from: "me", text }, { from: "bot", ...rule }]);
       return;
