@@ -2247,7 +2247,7 @@ export default function GajerPeptideApp() {
         )}
 
         {activeTab === "admin" && isAdmin && (
-          <Admin skipped={catalogSkipped} pensError={catalogIssues.pensError} strikerError={catalogIssues.strikerError} warnings={(appConfig && appConfig.warnings) || []} configError={configError} catalogError={catalogError} loading={catalogLoading} onRecheck={() => { loadCatalog(); setConfigNonce((n) => n + 1); }} />
+          <Admin authFetch={authFetch} skipped={catalogSkipped} pensError={catalogIssues.pensError} strikerError={catalogIssues.strikerError} warnings={(appConfig && appConfig.warnings) || []} configError={configError} catalogError={catalogError} loading={catalogLoading} onRecheck={() => { loadCatalog(); setConfigNonce((n) => n + 1); }} />
         )}
         {activeTab === "insights" && !patientMode && !restricted && (
           <Insights views={["revenue", "sales", "patients"]} orders={allOrders} config={appConfig} loading={ordersLoading} onGo={goToTab} onOpenPatient={openPatientFromList} authFetch={authFetch} journal={journal} journalError={journalError} />
@@ -3497,7 +3497,7 @@ export default function GajerPeptideApp() {
       </div>
 
       {!patientMode && idToken && appConfig && (
-        <AssistantChat orders={allOrders} config={appConfig} patientIds={patientIndex} onGo={goToTab} onOpenPatient={openPatientFromList} onOpenPeptide={(st) => { setPeptideStatus(st || "all"); setActiveTab("peptideops"); }} authFetch={authFetch} />
+        <AssistantChat orders={allOrders} config={appConfig} patientIds={patientIndex} onGo={goToTab} onOpenPatient={openPatientFromList} onOpenPeptide={(st) => { setPeptideStatus(st || "all"); setActiveTab("peptideops"); }} authFetch={authFetch} activeTab={activeTab} journal={journal} />
       )}
       {toast && (
         <div
